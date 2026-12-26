@@ -335,12 +335,12 @@
       return out;
     }
 
-    function enhanceVariants(crop) {
+    function enhanceVariants(crop, w, h) {
       var lo = percentile(crop, 0.005), hi = percentile(crop, 0.995);
       if (hi - lo < 1) hi = lo + 1;
       var n = crop.length, i, stretch = new Float32Array(n);
       for (i = 0; i < n; i++) stretch[i] = clamp((crop[i] - lo) * (255 / (hi - lo)), 0, 255);
-      return { stretch: stretch, upscale: unsharp(stretch, 1, 1, 1.8) };
+      return { stretch: stretch, upscale: unsharp(stretch, w, h, 1.8) };
     }
 
     function analyze(gray, w, h, p, originalCanvas) {
@@ -381,7 +381,7 @@
 
     function makeStrip(entry) {
       var win = entry.win, cw = win.cw, ch = win.ch, crop = win.crop;
-      var v = enhanceVariants(crop);
+      var v = enhanceVariants(crop, cw, ch);
       var H = 256, tiles = [v.stretch, v.upscale, v.stretch];
       // tiles: stretch | residual (crop - blur) | upscale
       var resid = new Float32Array(crop.length);
