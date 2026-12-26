@@ -19,6 +19,7 @@ data/catalog/extras_listings/
 data/catalog/*.log
 data/anomalies/
 data/uploads/
+data/gallery_sources/
 data/downloads.log
 *.part
 dist/

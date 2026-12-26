@@ -261,7 +261,8 @@ section{padding:2.8rem 0;border-top:1px solid rgba(255,255,255,.04)}
 .db-img{position:relative;background:#05070a;border:1px solid var(--line2);border-radius:12px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center}
 .db-img .crop{position:absolute;inset:0;background-size:cover}
 .db-ctx{position:relative;margin-top:.6rem;border:1px solid var(--line2);border-radius:10px;overflow:hidden;aspect-ratio:16/9;background:#05070a}
-.db-ctx img{width:100%;height:100%;object-fit:cover;display:block;opacity:.86}
+.db-ctx img{width:100%;height:100%;object-fit:contain;display:block;background:#05070a;opacity:1}
+.db-ctx.full{aspect-ratio:3/1;background:#05070a}
 .db-ctx .box{position:absolute;border:2px solid var(--red);box-shadow:0 0 0 1px rgba(0,0,0,.6),0 0 12px rgba(255,59,59,.5)}
 .db-cap{font-family:var(--mono);font-size:.72rem;color:var(--accent);letter-spacing:.08em}
 .dossier-info{font-family:var(--mono);font-size:.80rem;color:var(--text)}
@@ -359,21 +360,17 @@ JS = r"""
     if(r.members && r.members[0] && r.members[0].crop) return r.members[0].crop;
     return null;
   }
+  // Evidence strips already carry the flagged box on huge stretch|residual|upscale panels:
+  // show the whole strip (contained) so the flagged region is never cropped out.
   function cropDiv(r){
-    var s=stripUrl(stripFrom(r)), c=cropFrom(r);
-    if(!s||!c) return '<div class="ph">no strip — enhancements pending</div>';
-    var fw=c[2], fh=c[3];
-    var bx = fw>=1?0:(c[0]/(1-fw)*100);
-    var by = fh>=1?0:(c[1]/(1-fh)*100);
-    return '<div class="crop" style="background-image:url('+s+');background-size:'+(100/fw)+'% '+(100/fh)+'%;background-position:'+bx+'% '+by+'%"></div>';
+    var s=stripUrl(stripFrom(r));
+    if(!s) return '<div class="ph">no evidence strip for this anomaly yet</div>';
+    return '<div class="crop" style="background-image:url('+s+');background-size:contain;background-position:center;background-repeat:no-repeat"></div>';
   }
   function cropDivLazy(r){
-    var s=stripUrl(stripFrom(r)), c=cropFrom(r);
-    if(!s||!c) return '<div class="ph">no strip — enhancements pending</div>';
-    var fw=c[2], fh=c[3];
-    var bx = fw>=1?0:(c[0]/(1-fw)*100);
-    var by = fh>=1?0:(c[1]/(1-fh)*100);
-    return '<div class="crop" data-bg="'+s+'" data-size="'+(100/fw)+'% '+(100/fh)+'%" data-pos="'+bx+'% '+by+'%" style="background-color:#05070a;min-height:160px"></div>';
+    var s=stripUrl(stripFrom(r));
+    if(!s) return '<div class="ph">no evidence strip for this anomaly yet</div>';
+    return '<div class="crop" data-bg="'+s+'" data-size="contain" data-pos="center" style="background-color:#05070a;min-height:160px"></div>';
   }
   function initLazyCrops(){
     var els=document.querySelectorAll('.crop[data-bg]');
@@ -412,12 +409,7 @@ JS = r"""
         +'<div id="galLoop" class="gallery" style="display:block">'
         +variants.map(function(v,idx){
         var su=stripUrl(v.strip||stripFrom(v));
-        var c=v.crop, style='';
-        if(su && c){
-          var fw=c[2],fh=c[3],bx=fw>=1?0:(c[0]/(1-fw)*100),by=fh>=1?0:(c[1]/(1-fh)*100);
-          style='background-image:url('+su+');background-size:'+(100/fw)+'% '+(100/fh)+'%;background-position:'+bx+'% '+by+'%';
-        }
-        var thumb = (su&&c) ? '<div class="crop" style="'+style+'"></div>' : '<div class="ph" style="padding:18px">'+escH(v.image||v.band||'no strip')+'</div>';
+        var thumb = su ? '<img src="'+su+'" alt="'+escH(v.band||'')+' '+escH(v.image||'')+' evidence strip" style="width:100%;height:100%;object-fit:contain;display:block;background:#05070a">' : '<div class="ph" style="padding:18px">'+escH(v.image||v.band||'no strip')+'</div>';
         var disp=idx===0?'block':'none';
         var outl=idx===0?'2px solid var(--accent)':'';
         return '<figure data-label="'+escH(v.band||'')+' '+escH(v.image||'')+' — '+v.score+' / c'+v.contrast+'" style="display:'+disp+';outline:'+outl+'"><div style="position:relative;aspect-ratio:16/9;background:#05070a;overflow:hidden">'+thumb+'</div><figcaption>'+escH(v.band||'')+' '+escH(v.image||'')+' — '+v.score+' / c'+v.contrast+'</figcaption></figure>';
@@ -432,11 +424,8 @@ JS = r"""
     } else {
       gallery='';
     }
-    var ctx = (stripUrl(stripFrom(r)) && cropFrom(r))
-      ? '<div class="db-ctx"><img src="'+stripUrl(stripFrom(r))+'">'
-        +'<span class="box" style="left:'+(cropFrom(r)[0]*100)+'%;top:'+(cropFrom(r)[1]*100)
-        +'%;width:'+(cropFrom(r)[2]*100)+'%;height:'+(cropFrom(r)[3]*100)+'%"></span></div>'
-      : '';
+    // primary view already shows the complete boxed strip; no separate context panel needed
+    var ctx = '';
     var prod=(r.base||r.image||'').split('.')[0].split('_').slice(0,3).join('_'), pfx=(r.image||r.base||'').split('_')[0];
     // for files like ESP_013236_1410 we want the full prod id as stored in base
     var fullProd=(r.base||r.image||'').split('.')[0];
@@ -477,7 +466,7 @@ JS = r"""
       +'<div class="db-cap">TARGET LOCK // '+escH(r.base||r.image)+' — '+(isGrouped? variants.length+' views': '1 view')+'</div>'+ctx+gallery+'</div>'
       +'<div class="dossier-info">'+info+verify+'</div>';
   }
-   function keyOf(r){return r.base || r.image || '';}
+   function keyOf(r){return r._key || r.base || r.image || '';}
   function openDossier(img){var r=LEADMAP[img];if(!r){
     for(var k in LEADMAP){ if(LEADMAP[k] && (LEADMAP[k].base===img || LEADMAP[k].image===img)){ r=LEADMAP[k]; break; } }
     if(!r) return;
@@ -521,7 +510,7 @@ JS = r"""
       var scoreDisp = r.max_score!=null?r.max_score:r.score;
       var contrastDisp = r.max_contrast!=null?r.max_contrast:r.contrast;
       var verdictDisp = r.verdict|| (r.verdicts?r.verdicts[0]:'');
-      return '<div class="lead" data-img="'+escH(r.base||r.image)+'" data-strip="'+escH(r.strip||'')+'" role="button" tabindex="0" aria-label="Open dossier for '+escH(r.base||r.image)+'">'
+      return '<div class="lead" data-img="'+escH(r._key||r.base||r.image)+'" data-strip="'+escH(r.strip||'')+'" role="button" tabindex="0" aria-label="Open dossier for '+escH(r.base||r.image)+' at '+escH(r.x)+','+escH(r.y)+'">'
         +'<div class="thumb">'+strip+stamp+'<div class="corner-ref">x'+r.x+' y'+r.y+'</div></div>'
         +'<div class="body"><div class="name">'+title+' '+vc+'</div>'
         +'<div class="row"><span class="pill p-'+verdictDisp+'">'+verdictDisp+'</span><span>'+scoreDisp+'</span></div>'
@@ -703,11 +692,14 @@ JS = r"""
       // normalize: support both old flat payload and new grouped payload
       LEADS=d;LEADMAP={};d.forEach(function(r){
         var k=r.base||r.image;
-        LEADMAP[k]=r;
+        // unique per-feature key: several anomalies share one base/image name
+        r._key=(r.image||r.base||'')+'@'+(r.x!=null?r.x:'')+','+(r.y!=null?r.y:'');
+        LEADMAP[r._key]=r;
+        if(!LEADMAP[k]) LEADMAP[k]=r;
         // also index by each member image so old #dossier links still resolve
-        if(r.variants) r.variants.forEach(function(v){LEADMAP[v.image]=r;});
-        if(r.members) r.members.forEach(function(v){LEADMAP[v.image]=r;});
-        LEADMAP[r.image]=r;
+        if(r.variants) r.variants.forEach(function(v){if(!LEADMAP[v.image])LEADMAP[v.image]=r;});
+        if(r.members) r.members.forEach(function(v){if(!LEADMAP[v.image])LEADMAP[v.image]=r;});
+        if(!LEADMAP[r.image]) LEADMAP[r.image]=r;
       });DIVERSE=diverseOrder(LEADS);
         initExplorer();
         var h=location.hash||'';if(h.indexOf('dossier=')>=0){var img=decodeURIComponent(h.split('dossier=')[1]);if(LEADMAP[img]){openDossier(img);}}
@@ -975,7 +967,33 @@ def base_of(image: str) -> str:
     )
 
 
-def group_features(rows: list[dict], si) -> list[dict]:
+GALLERY_MANIFEST_NAME = "gallery_manifest.json"
+
+
+def load_gallery_manifest() -> dict:
+    """Per-anomaly image manifest produced by scripts/rebuild_gallery_images.py.
+
+    Keys are ``<image>|<x>,<y>@<w>x<h>`` -> {"strip", "crop", "bbox"}; looked up
+    in data/anomalies/conclusions/strips first (build staging) and then the
+    committed site/results/strips copy.
+    """
+    for p in (STRIPS / GALLERY_MANIFEST_NAME, SITE / "results" / "strips" / GALLERY_MANIFEST_NAME):
+        if p.exists():
+            try:
+                data = json.loads(p.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return data
+            except Exception:
+                pass
+    return {}
+
+
+def gallery_row_key(image, x, y, w, h) -> str:
+    return "%s|%d,%d,%d,%d" % (image, int(round(num(x))), int(round(num(y))),
+                               int(round(num(w))), int(round(num(h))))
+
+
+def group_features(rows: list[dict], si, manifest: dict | None = None) -> list[dict]:
     """Group the same physical feature reported across band variants / nearby
     detections.  Returns one entry per distinct anomaly; each entry holds all
     band-variant members so the dossier can show every image of that anomaly.
@@ -983,7 +1001,13 @@ def group_features(rows: list[dict], si) -> list[dict]:
     Mirrors showcase/build_showcase.py grouping: same base + within 6 px.
     This is what stops the explorer from looking like it is full of duplicates
     - one anomaly = one card, clicking it reveals every view of it.
+
+    When the gallery manifest has an entry for a member row, its per-anomaly
+    strip + 16:9 framing crop are used; otherwise the legacy per-image strip
+    fallback applies.
     """
+    if manifest is None:
+        manifest = load_gallery_manifest()
     # first split by base (same HiRISE frame regardless of band)
     bybase: dict[str, list[dict]] = defaultdict(list)
     for r in rows:
@@ -1026,6 +1050,13 @@ def group_features(rows: list[dict], si) -> list[dict]:
             bands_set = set()
             for m in grp:
                 strip = si.get(m.get("image", ""))
+                entry = manifest.get(gallery_row_key(m.get("image", ""), m.get("x"), m.get("y"), m.get("w"), m.get("h")))
+                if entry and entry.get("strip"):
+                    strip_name = entry["strip"]
+                    crop = entry.get("crop")
+                else:
+                    strip_name = strip.name if strip else ""
+                    crop = crop_box(strip, m.get("x"), m.get("y"), m.get("w"), m.get("h"))
                 bands_set.add(band_of(m.get("image", "")))
                 variants.append(
                     {
@@ -1040,8 +1071,9 @@ def group_features(rows: list[dict], si) -> list[dict]:
                         "polarity": m.get("polarity", ""),
                         "flags": m.get("flags", ""),
                         "band": band_of(m.get("image", "")),
-                        "strip": strip.name if strip else "",
-                        "crop": crop_box(strip, m.get("x"), m.get("y"), m.get("w"), m.get("h")),
+                        "strip": strip_name,
+                        "crop": crop,
+                        "bbox": (entry or {}).get("bbox"),
                     }
                 )
             # sort variants by score desc for gallery
@@ -1083,6 +1115,7 @@ def group_features(rows: list[dict], si) -> list[dict]:
                     "variants": variants,
                     "strip": variants[0]["strip"] if variants else "",
                     "crop": variants[0]["crop"] if variants else None,
+                    "bbox": variants[0].get("bbox") if variants else None,
                     "variant_count": len(variants),
                 }
             )
@@ -1476,10 +1509,11 @@ def build_report(rows, leads, si, summary_md, leads_ver: str) -> None:
     for i, r in enumerate(diverse_preview([r for r in top if si.get(r["image"])], 60)):
         strip = si.get(r["image"])
         if strip:
-            crop = crop_box(strip, r.get("x"), r.get("y"), r.get("w"), r.get("h"))
-            cs = crop_style(f"../results/strips/{strip.name}", crop)
+            # show the complete 3-panel strip (contained) — cropping by source-frame coords landed on random slices
             img = (
-                f"<div class='crop' style='{cs}'></div>" if cs else "<div class='ph'>no strip</div>"
+                "<div class='crop' style='background-image:url(../results/strips/%s);"
+                "background-size:contain;background-position:center;background-repeat:no-repeat;"
+                "background-color:#05070a'></div>" % html.escape(strip.name)
             )
         else:
             img = "<div class='ph'>no strip</div>"
@@ -1636,6 +1670,9 @@ def build_results() -> None:
         for f in sorted(STRIPS.iterdir()):
             if f.name.endswith(".jpg"):
                 shutil.copy2(f, sdir / f.name)
+        _manifest = STRIPS / GALLERY_MANIFEST_NAME
+        if _manifest.exists():
+            shutil.copy2(_manifest, sdir / GALLERY_MANIFEST_NAME)
 
 
 def main() -> None:
@@ -1657,6 +1694,10 @@ def main() -> None:
                 STRIPS.mkdir(parents=True, exist_ok=True)
                 for f in sorted(_existing_strips.glob("*.jpg")):
                     shutil.copy2(f, STRIPS / f.name)
+            _src_manifest = _existing_strips / GALLERY_MANIFEST_NAME
+            if _src_manifest.exists() and not (STRIPS / GALLERY_MANIFEST_NAME).exists():
+                STRIPS.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(_src_manifest, STRIPS / GALLERY_MANIFEST_NAME)
         if _existing_findings.is_dir() and list(_existing_findings.glob("F-*.md")):
             _backup_findings_dir = Path(tempfile.gettempdir()) / f"hirise_findings_backup_{BUILD_EPOCH}"
             if _backup_findings_dir.exists():

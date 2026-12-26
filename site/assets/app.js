@@ -40,21 +40,17 @@
     if(r.members && r.members[0] && r.members[0].crop) return r.members[0].crop;
     return null;
   }
+  // Evidence strips already carry the flagged box on huge stretch|residual|upscale panels:
+  // show the whole strip (contained) so the flagged region is never cropped out.
   function cropDiv(r){
-    var s=stripUrl(stripFrom(r)), c=cropFrom(r);
-    if(!s||!c) return '<div class="ph">no strip — enhancements pending</div>';
-    var fw=c[2], fh=c[3];
-    var bx = fw>=1?0:(c[0]/(1-fw)*100);
-    var by = fh>=1?0:(c[1]/(1-fh)*100);
-    return '<div class="crop" style="background-image:url('+s+');background-size:'+(100/fw)+'% '+(100/fh)+'%;background-position:'+bx+'% '+by+'%"></div>';
+    var s=stripUrl(stripFrom(r));
+    if(!s) return '<div class="ph">no evidence strip for this anomaly yet</div>';
+    return '<div class="crop" style="background-image:url('+s+');background-size:contain;background-position:center;background-repeat:no-repeat"></div>';
   }
   function cropDivLazy(r){
-    var s=stripUrl(stripFrom(r)), c=cropFrom(r);
-    if(!s||!c) return '<div class="ph">no strip — enhancements pending</div>';
-    var fw=c[2], fh=c[3];
-    var bx = fw>=1?0:(c[0]/(1-fw)*100);
-    var by = fh>=1?0:(c[1]/(1-fh)*100);
-    return '<div class="crop" data-bg="'+s+'" data-size="'+(100/fw)+'% '+(100/fh)+'%" data-pos="'+bx+'% '+by+'%" style="background-color:#05070a;min-height:160px"></div>';
+    var s=stripUrl(stripFrom(r));
+    if(!s) return '<div class="ph">no evidence strip for this anomaly yet</div>';
+    return '<div class="crop" data-bg="'+s+'" data-size="contain" data-pos="center" style="background-color:#05070a;min-height:160px"></div>';
   }
   function initLazyCrops(){
     var els=document.querySelectorAll('.crop[data-bg]');
@@ -93,12 +89,7 @@
         +'<div id="galLoop" class="gallery" style="display:block">'
         +variants.map(function(v,idx){
         var su=stripUrl(v.strip||stripFrom(v));
-        var c=v.crop, style='';
-        if(su && c){
-          var fw=c[2],fh=c[3],bx=fw>=1?0:(c[0]/(1-fw)*100),by=fh>=1?0:(c[1]/(1-fh)*100);
-          style='background-image:url('+su+');background-size:'+(100/fw)+'% '+(100/fh)+'%;background-position:'+bx+'% '+by+'%';
-        }
-        var thumb = (su&&c) ? '<div class="crop" style="'+style+'"></div>' : '<div class="ph" style="padding:18px">'+escH(v.image||v.band||'no strip')+'</div>';
+        var thumb = su ? '<img src="'+su+'" alt="'+escH(v.band||'')+' '+escH(v.image||'')+' evidence strip" style="width:100%;height:100%;object-fit:contain;display:block;background:#05070a">' : '<div class="ph" style="padding:18px">'+escH(v.image||v.band||'no strip')+'</div>';
         var disp=idx===0?'block':'none';
         var outl=idx===0?'2px solid var(--accent)':'';
         return '<figure data-label="'+escH(v.band||'')+' '+escH(v.image||'')+' — '+v.score+' / c'+v.contrast+'" style="display:'+disp+';outline:'+outl+'"><div style="position:relative;aspect-ratio:16/9;background:#05070a;overflow:hidden">'+thumb+'</div><figcaption>'+escH(v.band||'')+' '+escH(v.image||'')+' — '+v.score+' / c'+v.contrast+'</figcaption></figure>';
@@ -113,11 +104,8 @@
     } else {
       gallery='';
     }
-    var ctx = (stripUrl(stripFrom(r)) && cropFrom(r))
-      ? '<div class="db-ctx"><img src="'+stripUrl(stripFrom(r))+'">'
-        +'<span class="box" style="left:'+(cropFrom(r)[0]*100)+'%;top:'+(cropFrom(r)[1]*100)
-        +'%;width:'+(cropFrom(r)[2]*100)+'%;height:'+(cropFrom(r)[3]*100)+'%"></span></div>'
-      : '';
+    // primary view already shows the complete boxed strip; no separate context panel needed
+    var ctx = '';
     var prod=(r.base||r.image||'').split('.')[0].split('_').slice(0,3).join('_'), pfx=(r.image||r.base||'').split('_')[0];
     // for files like ESP_013236_1410 we want the full prod id as stored in base
     var fullProd=(r.base||r.image||'').split('.')[0];
@@ -158,7 +146,7 @@
       +'<div class="db-cap">TARGET LOCK // '+escH(r.base||r.image)+' — '+(isGrouped? variants.length+' views': '1 view')+'</div>'+ctx+gallery+'</div>'
       +'<div class="dossier-info">'+info+verify+'</div>';
   }
-   function keyOf(r){return r.base || r.image || '';}
+   function keyOf(r){return r._key || r.base || r.image || '';}
   function openDossier(img){var r=LEADMAP[img];if(!r){
     for(var k in LEADMAP){ if(LEADMAP[k] && (LEADMAP[k].base===img || LEADMAP[k].image===img)){ r=LEADMAP[k]; break; } }
     if(!r) return;
@@ -202,7 +190,7 @@
       var scoreDisp = r.max_score!=null?r.max_score:r.score;
       var contrastDisp = r.max_contrast!=null?r.max_contrast:r.contrast;
       var verdictDisp = r.verdict|| (r.verdicts?r.verdicts[0]:'');
-      return '<div class="lead" data-img="'+escH(r.base||r.image)+'" data-strip="'+escH(r.strip||'')+'" role="button" tabindex="0" aria-label="Open dossier for '+escH(r.base||r.image)+'">'
+      return '<div class="lead" data-img="'+escH(r._key||r.base||r.image)+'" data-strip="'+escH(r.strip||'')+'" role="button" tabindex="0" aria-label="Open dossier for '+escH(r.base||r.image)+' at '+escH(r.x)+','+escH(r.y)+'">'
         +'<div class="thumb">'+strip+stamp+'<div class="corner-ref">x'+r.x+' y'+r.y+'</div></div>'
         +'<div class="body"><div class="name">'+title+' '+vc+'</div>'
         +'<div class="row"><span class="pill p-'+verdictDisp+'">'+verdictDisp+'</span><span>'+scoreDisp+'</span></div>'
@@ -384,11 +372,14 @@
       // normalize: support both old flat payload and new grouped payload
       LEADS=d;LEADMAP={};d.forEach(function(r){
         var k=r.base||r.image;
-        LEADMAP[k]=r;
+        // unique per-feature key: several anomalies share one base/image name
+        r._key=(r.image||r.base||'')+'@'+(r.x!=null?r.x:'')+','+(r.y!=null?r.y:'');
+        LEADMAP[r._key]=r;
+        if(!LEADMAP[k]) LEADMAP[k]=r;
         // also index by each member image so old #dossier links still resolve
-        if(r.variants) r.variants.forEach(function(v){LEADMAP[v.image]=r;});
-        if(r.members) r.members.forEach(function(v){LEADMAP[v.image]=r;});
-        LEADMAP[r.image]=r;
+        if(r.variants) r.variants.forEach(function(v){if(!LEADMAP[v.image])LEADMAP[v.image]=r;});
+        if(r.members) r.members.forEach(function(v){if(!LEADMAP[v.image])LEADMAP[v.image]=r;});
+        if(!LEADMAP[r.image]) LEADMAP[r.image]=r;
       });DIVERSE=diverseOrder(LEADS);
         initExplorer();
         var h=location.hash||'';if(h.indexOf('dossier=')>=0){var img=decodeURIComponent(h.split('dossier=')[1]);if(LEADMAP[img]){openDossier(img);}}
