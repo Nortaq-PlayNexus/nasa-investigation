@@ -128,6 +128,33 @@ $ python scripts/build_app.py              # pipeline CLI
 $ python scripts/build_app.py --fullstack  # full dashboard + pipeline
 ```
 
+### Local site with image upload (Upload Lab)
+
+Run the dossier locally with the Upload Lab enabled. Drop, paste, or browse to your own PNG/JPG/WebP/TIFF/BMP/GIF,
+and the `detect → analyze` pipeline boxes candidates, scores them, and keeps every analysis in `data/uploads/`:
+
+```bash
+$ python app/launcher.py                   # starts http://127.0.0.1:8000/ and opens the browser
+$ python app/server.py --port 8000         # same server, no browser auto-open
+$ pip install fastapi uvicorn python-multipart   # needed for the upload API (multipart)
+```
+
+On Windows, double-click `Start_NASA_Investigation.bat` instead. The public GitHub Pages copy is static and has no
+backend, so the Upload Lab lives only on this locally served instance. Saved uploads are listed under **My Uploads**
+in the Upload Lab section and can be reopened, downloaded or deleted.
+
+**Upload Lab v3 highlights:** tune the detector before analyzing (box blur / annulus ring, `z` sensitivity 1.5–6.0,
+min size, scales 1×–8×), queue several images at once, click any result image to zoom, copy/download the JSON result,
+and filter or sort the My Uploads vault. On a fresh clone the API serves the published dataset under `site/results/`
+until you generate local pipeline output under `data/anomalies/`.
+
+### Intelligence queries
+
+`GET /api/intelligence/query?q=...` accepts natural language over the grouped dataset (2417 anomalies on a fresh clone):
+`bright features on Mars`, `high contrast craters`, `top 5 confirmed leads`, `no artifacts`, `craters not on mars`,
+`dark not artifact`, `score between 80 and 100`, `contrast > 3`, `top 3 highest contrast features`, `largest`.
+The response includes parsed `criteria`, a readable `explanation`, matched features (with `category`), `summary` and `insights`.
+
 ---
 
 ## // 05 :: BOOT SEQUENCE
@@ -198,11 +225,12 @@ $ python scripts/run_pipeline.py --selftest
 ### Full-stack dashboard
 
 ```bash
+$ python app/launcher.py                     # dev: http://127.0.0.1:8000 (dossier + Upload Lab)
 $ python scripts/build_app.py --fullstack
 $ dist/nasa-fullstack/nasa-fullstack.exe     # http://127.0.0.1:8000
 ```
 
-Drag-drop instant analysis, live stats, searchable leads table, showcase gallery.
+Drag-drop instant analysis (Upload Lab at `/#upload`), live stats, searchable leads table, showcase gallery.
 
 ### Discord bot
 

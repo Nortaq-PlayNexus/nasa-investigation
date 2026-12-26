@@ -100,6 +100,45 @@ def component_pixels(mask, labels):
     return [(ys_s[s], xs_s[s]) for s in idx]
 
 
+def component_stats(mask, labels, detail):
+    """Vectorized per-component statistics: {label: (count, mean_detail, y0, x0, y1, x1)}.
+
+    Same numbers as looping over :func:`component_pixels` and taking min/max/mean,
+    but bounding boxes and intensity sums are accumulated with ``bincount`` /
+    ``minimum.at`` / ``maximum.at`` in a single pass over the foreground pixels
+    instead of fancy-indexing every component separately (large speed-up on
+    megapixel frames with hundreds of blobs).
+    """
+    m = np.asarray(mask, dtype=bool)
+    out = {}
+    if m.size == 0 or not m.any():
+        return out
+    ys, xs = np.nonzero(m)
+    lbl = np.asarray(labels[ys, xs], dtype=np.int64)
+    n = int(lbl.max()) if lbl.size else 0
+    if n <= 0:
+        return out
+    counts = np.bincount(lbl, minlength=n + 1)
+    sums = np.bincount(lbl, weights=np.asarray(detail[ys, xs], dtype=np.float64), minlength=n + 1)
+    big = np.iinfo(np.int64).max
+    ymin = np.full(n + 1, big, dtype=np.int64)
+    xmin = np.full(n + 1, big, dtype=np.int64)
+    ymax = np.full(n + 1, -1, dtype=np.int64)
+    xmax = np.full(n + 1, -1, dtype=np.int64)
+    np.minimum.at(ymin, lbl, ys)
+    np.minimum.at(xmin, lbl, xs)
+    np.maximum.at(ymax, lbl, ys)
+    np.maximum.at(xmax, lbl, xs)
+    for lab_id in range(1, n + 1):
+        count = int(counts[lab_id])
+        if count == 0:
+            continue
+        out[lab_id] = (count, float(sums[lab_id] / count),
+                       int(ymin[lab_id]), int(xmin[lab_id]),
+                       int(ymax[lab_id]), int(xmax[lab_id]))
+    return out
+
+
 def analyze(path, scales, z, min_size, max_scale_pixels):
     """Load the image at `path` and flag anomaly regions; see analyze_array."""
     arr = common.load_gray(path)
@@ -164,10 +203,20 @@ def analyze_array(arr, scales, z, min_size, max_scale_pixels, method="box",
     Returns a list of candidate dicts in the original (downscale-scaled)
     coordinate space.
     """
+    arr = np.asarray(arr, dtype=np.float32)
+    if arr.size == 0:
+        return []
+    if arr.ndim != 2:
+        raise ValueError("analyze_array expects a 2-D grayscale array, got shape %r" % (arr.shape,))
+    if method not in ("box", "annulus"):
+        raise ValueError("unknown detector method %r (expected 'box' or 'annulus')" % (method,))
+    scales = sorted({int(s) for s in (scales or [1]) if int(s) > 0}, reverse=True)
+    if not scales:
+        scales = [1]
     im = Image.fromarray(arr.astype(np.float32))
     w0, h0 = im.size
     found = []
-    for scale in sorted(scales, reverse=True):
+    for scale in scales:
         sw, sh = max(8, w0 // scale), max(8, h0 // scale)
         if sw * sh > max_scale_pixels:
             continue
@@ -175,25 +224,28 @@ def analyze_array(arr, scales, z, min_size, max_scale_pixels, method="box",
         a = np.asarray(im_small, dtype=np.float32)
         if method == "annulus":
             detail = np.abs(local_contrast_field(a, rin, rout))
-            dmean, dstd = detail.mean(), detail.std() + 1e-6
-            mask = detail > (dmean + z * dstd)
         else:
             smooth = box_blur(a, 9)
             detail = np.abs(a - smooth)
-            dmean, dstd = detail.mean(), detail.std() + 1e-6
-            mask = detail > (dmean + z * dstd)
+        dmean, dstd = float(detail.mean()), float(detail.std()) + 1e-6
+        mask = detail > (dmean + z * dstd)
         labels, n = mask_components(mask)
-        for ys, xs in component_pixels(mask, labels):
-            if len(xs) < min_size:
+        if n == 0:
+            continue
+        stats = component_stats(mask, labels, detail)
+        for count, mean_d, y0, x0, y1, x1 in stats.values():
+            if count < min_size:
                 continue
-            y0, y1, x0, x1 = int(ys.min()), int(ys.max()), int(xs.min()), int(xs.max())
             box_area = (y1 - y0 + 1) * (x1 - x0 + 1)
-            fill = len(xs) / float(box_area)
-            score = float((detail[ys, xs].mean() - dmean) / dstd)
+            fill = count / float(box_area)
+            score = float((mean_d - dmean) / dstd)
+            x = min(x0 * scale, max(0, w0 - 1))
+            y = min(y0 * scale, max(0, h0 - 1))
+            w = max(1, min((x1 - x0 + 1) * scale, w0 - x))
+            h = max(1, min((y1 - y0 + 1) * scale, h0 - y))
             found.append({
                 "image": os.path.basename(path), "path": path, "scale": scale,
-                "x": x0 * scale, "y": y0 * scale,
-                "w": (x1 - x0 + 1) * scale, "h": (y1 - y0 + 1) * scale,
+                "x": x, "y": y, "w": w, "h": h,
                 "fill": round(fill, 3), "score": round(score, 2),
             })
     found = dedupe(found)

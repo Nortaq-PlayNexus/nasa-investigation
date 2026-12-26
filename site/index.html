@@ -19,11 +19,12 @@
 <meta name='twitter:description' content='Rigorous, reproducible anomaly investigation of public NASA HiRISE imagery.'>
 <meta name='twitter:image' content='https://nortaq-playnexus.github.io/nasa-investigation/assets/og-image.png'>
 <link rel='icon' href='assets/logo.svg' type='image/svg+xml'>
-<link rel='preload' href='assets/style.css?v=920dac71f5' as='style'>
-<link rel='preload' href='assets/app.js?v=1ddcf743b2' as='script'>
+<link rel='preload' href='assets/style.css?v=3ec3d085de' as='style'>
+<link rel='preload' href='assets/app.js?v=70b1913d72' as='script'>
+<link rel='preload' href='assets/upload-static.js?v=452ea8dae5' as='script'>
 <title>NASA HiRISE Anomaly Investigation — Public Facility</title>
 <script type='application/ld+json'>{"@context":"https://schema.org","@type":"Dataset","name":"NASA HiRISE Anomaly Investigation","description":"Adjudicated candidates from public NASA HiRISE PDS imagery","url":"https://nortaq-playnexus.github.io/nasa-investigation/","license":"https://opensource.org/licenses/MIT","creator":{"@type":"Organization","name":"Nortaq PlayNexus"},"distribution":[{"@type":"DataDownload","encodingFormat":"text/csv","contentUrl":"https://nortaq-playnexus.github.io/nasa-investigation/results/adjudicated.csv"},{"@type":"DataDownload","encodingFormat":"text/csv","contentUrl":"https://nortaq-playnexus.github.io/nasa-investigation/results/leads.csv"}]}</script>
-<link rel='stylesheet' href='assets/style.css?v=920dac71f5'><script>document.documentElement.classList.add('reveal-on')</script></head><body>
+<link rel='stylesheet' href='assets/style.css?v=3ec3d085de'><link rel='stylesheet' href='assets/upload-static.css?v=452ea8dae5'><script>document.documentElement.classList.add('reveal-on')</script></head><body>
 <a href='#main' class='skip'>Skip to content</a>
 <div class='toprule'></div>
 <div class='ticker'><span>Classified // Anomaly Dossier &mdash; Public Facility</span><span class='eyes'>Eyes Only</span></div>
@@ -98,6 +99,13 @@
 <button id='reset' class='btn' style='padding:.4rem .8rem' aria-label='Reset all filters'>Reset</button>
 <button id='export' class='btn' style='padding:.4rem .8rem' aria-label='Export filtered leads as CSV'>Export CSV</button>
 </div>
+  <div class='ask-row'>
+    <label for='askQ' class='sr-only'>Ask the dossier in plain language</label>
+    <input id='askQ' type='search' placeholder="Ask the dossier &mdash; e.g. bright mars craters &middot; top 5 confirmed leads &middot; dark not artifact &middot; score &gt; 80" aria-label='Ask the dossier in plain language' autocomplete='off' spellcheck='false'>
+    <button id='askBtn' class='btn primary' type='button'>Ask</button>
+    <button id='askClear' class='btn' type='button' hidden>Clear ask</button>
+    <span id='askNote' class='ask-note' aria-live='polite'></span>
+  </div>
   <div class='chips' role='group' aria-label='Filter by verdict'><span class='chip' data-v='CONFIRMED-LEAD'>CONFIRMED-LEAD</span><span class='chip' data-v='PROMISING'>PROMISING</span><span class='chip' data-v='TERRAIN'>TERRAIN</span><span class='chip' data-v='EXPLAINED-ARTIFACT'>EXPLAINED-ARTIFACT</span><span class='chip' data-v='NOISE'>NOISE</span><span class='chip' data-v='WEAK'>WEAK</span></div>
   <div class='legend' aria-hidden='true'><span class='pill p-CONFIRMED-LEAD' style='font-size:.68rem;padding:.1rem .5rem'>CONFIRMED-LEAD</span><span class='pill p-PROMISING' style='font-size:.68rem;padding:.1rem .5rem'>PROMISING</span><span class='pill p-TERRAIN' style='font-size:.68rem;padding:.1rem .5rem'>TERRAIN</span><span class='pill p-EXPLAINED-ARTIFACT' style='font-size:.68rem;padding:.1rem .5rem'>EXPLAINED-ARTIFACT</span><span class='pill p-NOISE' style='font-size:.68rem;padding:.1rem .5rem'>NOISE</span><span class='pill p-WEAK' style='font-size:.68rem;padding:.1rem .5rem'>WEAK</span></div>
   <div id='leadNote' class='count-note' aria-live='polite' role='status'></div>
@@ -1436,13 +1444,14 @@
   <span>Public facility &middot; Data: NASA/JPL HiRISE PDS (public domain) &middot; MIT License</span>
   <span class='src'>SOURCE &nbsp;https://github.com/Nortaq-PlayNexus/nasa-investigation</span>
   <span class='view'>VIEW &nbsp; https://nortaq-playnexus.github.io/nasa-investigation/report/</span>
-  <span class='sync'>LAST SYNC &nbsp; 2026-10-11 10:29 UTC &middot; eca64df &middot; <span id='ago'></span></span>
-  <a href='../'>Home</a>
+  <span class='sync'>LAST SYNC &nbsp; 2026-12-26 13:47 UTC &middot; 4ad156c &middot; <span id='ago'></span></span>
+  <a href='#overview'>Back to top</a>
 </div></footer>
 
 <div class='lb' id='lb'><span class='x'>&times;</span><div class='dossier' id='lbDossier'></div></div>
 <button id='toTop' class='to-top' aria-label='Back to top'>&#8593;</button>
 
-<script>window.STRIP_BASE='results/strips/';window.LEADS_VER='ab1ea094bd';window.UPLINK_END=0;window.BUILD_EPOCH=1791714573;</script>
-<script src='assets/app.js?v=1ddcf743b2'></script>
+<script>window.STRIP_BASE='results/strips/';window.LEADS_VER='ab1ea094bd';window.UPLINK_END=0;window.BUILD_EPOCH=1798292826;</script>
+<script src='assets/app.js?v=70b1913d72'></script>
+<script src='assets/upload-static.js?v=452ea8dae5' defer></script>
 </body></html>

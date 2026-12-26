@@ -36,6 +36,26 @@ for p in (str(ROOT), str(ROOT / "pipeline"), str(ROOT / "scripts"), str(ROOT / "
         sys.path.insert(0, p)
 
 
+def _probe_server(host: str, port: int, timeout: float = 1.5):
+    """Return (port_open, looks_like_us, info). Used to avoid a confusing crash when the port is taken."""
+    import json
+    import socket
+    import urllib.request
+
+    probe_host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
+    try:
+        with socket.create_connection((probe_host, port), timeout=timeout):
+            pass
+    except OSError:
+        return False, False, None
+    try:
+        with urllib.request.urlopen(f"http://{probe_host}:{port}/api/health", timeout=timeout) as resp:
+            info = json.loads(resp.read().decode("utf-8", errors="replace"))
+        return True, bool(isinstance(info, dict) and info.get("status") == "ok" and "root" in info), info
+    except Exception:
+        return True, False, None
+
+
 def open_browser_delayed(url: str, delay: float = 1.2):
     def _do():
         time.sleep(delay)
@@ -66,22 +86,41 @@ def main(argv=None):
     parser.add_argument("--cli", action="store_true", help="run pipeline CLI instead of server (delegates to run_pipeline)")
     args = parser.parse_args(argv)
 
+    try:
+        from . import __version__ as _ver
+    except Exception:
+        try:
+            from app import __version__ as _ver
+        except Exception:
+            _ver = "3.0.0"
+
     # Banner
     print("=" * 64)
-    print(" NASA Moon & Mars Anomaly Investigation — Full Stack EXE")
+    print(f" NASA Moon & Mars Anomaly Investigation v{_ver} — Local Facility")
     print("=" * 64)
     print(f" Root: {ROOT}")
     print(f" Showcase: {ROOT / 'showcase' / 'index.html'}")
     print(f" Data: {ROOT / 'data'}")
     print(f" Config: {ROOT / 'config' / 'pipeline.json'}")
-    # Self-test quick check before serving (non-blocking)
     try:
         port_check = args.port
         host = args.host
         url = f"http://{host}:{port_check}/"
+        # Friendly handling when the port is already taken (e.g. the facility is already running).
+        open_port, is_ours, info = _probe_server(host, port_check)
+        if open_port:
+            if is_ours:
+                print(f"[launcher] Facility already running at {url} — reusing it (no second server started).")
+                if not args.no_browser:
+                    open_browser_delayed(url, delay=0.2)
+                return
+            print(f"[launcher] Port {port_check} on {host} is already in use by another program.")
+            print(f"[launcher] Pick another port, e.g.:  python app/launcher.py --port {port_check + 1}")
+            sys.exit(1)
         # docs hint
         print(f" API docs: http://{host}:{port_check}/docs")
         print(f" Health:   http://{host}:{port_check}/api/health")
+        print(f" Upload Lab: http://{host}:{port_check}/#upload")
         if not args.no_browser:
             print(f" Opening browser -> {url}")
             open_browser_delayed(url, delay=1.0)

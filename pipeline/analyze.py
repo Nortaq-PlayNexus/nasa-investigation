@@ -42,17 +42,31 @@ def load_gray(path):
     return common.load_gray(path)
 
 
+_EMPTY_FEATS = {
+    "polarity": "bright", "contrast": 0.0, "fg_mean": 0.0, "bg_mean": 0.0,
+    "bg_std": 0.0, "sat_frac": 0.0, "dark_frac": 0.0, "texture": 0.0,
+    "column_smear": 0.0, "smear_narrow": False,
+}
+
+
 def enhance_variants(crop):
     """Independent enhancements of the crop array (float 0-255)."""
+    crop = np.asarray(crop, dtype=np.float32)
+    if crop.size == 0:
+        raise ValueError("enhance_variants: empty crop")
+    if crop.ndim != 2:
+        crop = crop.mean(axis=2) if crop.ndim == 3 else crop.reshape(crop.shape[0], -1)
+    if not np.isfinite(crop).any():
+        crop = np.zeros(crop.shape, dtype=np.float32)
     out = {}
     lo, hi = np.percentile(crop, (0.5, 99.5))
-    if hi - lo < 1:
+    if not np.isfinite(lo) or not np.isfinite(hi) or hi - lo < 1:
         hi = lo + 1
     out["stretch"] = np.clip((crop - lo) * (255.0 / (hi - lo)), 0, 255)
     bg = box_blur(crop, max(5, min(65, int(min(crop.shape) / 2))))
     res = crop - bg
     lo2, hi2 = np.percentile(res, (2, 98))
-    if hi2 - lo2 < 1:
+    if not np.isfinite(lo2) or not np.isfinite(hi2) or hi2 - lo2 < 1:
         hi2 = lo2 + 1
     out["residual"] = np.clip((res - lo2) * (255.0 / (hi2 - lo2)), 0, 255)
     im = Image.fromarray(out["stretch"].astype(np.uint8))
@@ -128,12 +142,21 @@ def make_overview(arr, boxes, max_side=1600):
 
 
 def measure(crop, fx, fy, fw, fh):
-    fg = crop[fy:fy + fh, fx:fx + fw]
+    crop = np.asarray(crop, dtype=np.float32)
+    H, W = crop.shape[:2]
+    fx, fy = max(0, int(fx)), max(0, int(fy))
+    fw, fh = max(0, min(int(fw), W - fx)), max(0, min(int(fh), H - fy))
+    if fw <= 0 or fh <= 0:
+        return dict(_EMPTY_FEATS)
+    fg = crop[fy:fy + fh, fx:fx + fw].astype(np.float64)
     mask = np.ones(crop.shape, dtype=bool)
     mask[fy:fy + fh, fx:fx + fw] = False
-    bg = crop[mask]
+    bg = crop[mask].astype(np.float64)
+    if fg.size == 0 or bg.size == 0:
+        return dict(_EMPTY_FEATS)
     fg_mean, bg_mean = float(fg.mean()), float(bg.mean())
-    bg_std = float(bg.std()) + 1e-6
+    bg_std_raw = float(bg.std())
+    bg_std = bg_std_raw + 1e-6
 
     # Column-smear probe (docs/ARTIFACTS.md: blooming/smear, bad columns):
     # do the box's columns keep the feature's bright/dark deviation well
@@ -143,25 +166,25 @@ def measure(crop, fx, fy, fw, fh):
     smear = 0.0
     smear_narrow = False
     probe = np.concatenate([crop[:fy, fx:fx + fw].ravel(),
-                            crop[fy + fh:, fx:fx + fw].ravel()])
+                            crop[fy + fh:, fx:fx + fw].ravel()]).astype(np.float64)
     ref_mask = np.ones(crop.shape, dtype=bool)
     ref_mask[:, fx:fx + fw] = False
     ref_mask[fy:fy + fh, :] = False
-    ref = crop[ref_mask]
+    ref = crop[ref_mask].astype(np.float64)
     if probe.size >= 16 and ref.size >= 16:
         smear = round(abs(float(probe.mean()) - float(ref.mean())) /
                       (float(ref.std()) + 1e-6), 2)
         # Only *narrow* boxes count as candidate smear/dead-column: a wide
         # box whose columns continue beyond it is more likely linear terrain
         # (rille, ridge), which must not be auto-debunked.
-        smear_narrow = bool(fw <= max(6, int(0.1 * crop.shape[1])))
+        smear_narrow = bool(fw <= max(6, int(0.1 * W)))
 
     feats = {
         "polarity": "bright" if fg_mean >= bg_mean else "dark",
         "contrast": round(abs(fg_mean - bg_mean) / bg_std, 2),
         "fg_mean": round(fg_mean, 1),
         "bg_mean": round(bg_mean, 1),
-        "bg_std": round(bg_std, 2),
+        "bg_std": round(bg_std_raw, 2),
         "sat_frac": round(float((fg >= 253).mean()), 3),
         "dark_frac": round(float((fg <= 2).mean()), 3),
         "texture": round(float(fg.std()), 1),
@@ -183,25 +206,30 @@ def grid_energy(crop):
     a = np.asarray(crop, dtype=np.float32)
     if a.size < 64:
         return 0.0
+    if not np.isfinite(a).all():
+        a = np.nan_to_num(a)
     a = a - a.mean()
-    # Bound the FFT size for speed + robustness (grid artifacts survive at any
-    # size, so downscaling a large crop keeps the discriminator valid).
-    H, W = a.shape
-    maxd = 256
-    if H > maxd or W > maxd:
-        s = maxd / float(max(H, W))
-        im = Image.fromarray(a).convert("L")
-        a = np.asarray(im.resize((max(8, int(W * s)), max(8, int(H * s))),
-                                 Image.BILINEAR), dtype=np.float32)
-    power = np.abs(np.fft.rfft2(a)) ** 2
-    power[0, 0] = 0.0  # remove DC
-    total = float(power.sum())
-    if total <= 1e-9:
+    try:
+        # Bound the FFT size for speed + robustness (grid artifacts survive at
+        # any size, so downscaling a large crop keeps the discriminator valid).
+        H, W = a.shape
+        maxd = 256
+        if H > maxd or W > maxd:
+            s = maxd / float(max(H, W))
+            im = Image.fromarray(a).convert("L")
+            a = np.asarray(im.resize((max(8, int(W * s)), max(8, int(H * s))),
+                                     Image.BILINEAR), dtype=np.float32)
+        power = np.abs(np.fft.rfft2(a)) ** 2
+        power[0, 0] = 0.0  # remove DC
+        total = float(power.sum())
+        if total <= 1e-9:
+            return 0.0
+        flat = power.ravel()
+        k = max(1, int(round(flat.size * 0.01)))
+        top = float(np.partition(flat, -k)[-k:].sum())
+        return round(top / total, 4)
+    except Exception:
         return 0.0
-    flat = power.ravel()
-    k = max(1, int(round(flat.size * 0.01)))
-    top = float(np.partition(flat, -k)[-k:].sum())
-    return round(top / total, 4)
 
 
 def edge_sharpness(crop, fx, fy, fw, fh):
@@ -241,16 +269,14 @@ def contrast_stability(crop, fx, fy, fw, fh):
     Returns 1 - coefficient of variation.
     """
     a = np.asarray(crop, dtype=np.float32)
-    H, W = a.shape
+    H, W = a.shape[:2]
     cx, cy = fx + fw / 2.0, fy + fh / 2.0
     vals = []
     for sc in (0.8, 1.0, 1.25):
-        w = max(1, int(round(fw * sc)))
-        h = max(1, int(round(fh * sc)))
-        x0 = max(0, int(round(cx - w / 2.0)))
-        y0 = max(0, int(round(cy - h / 2.0)))
-        x0 = min(x0, W - w)
-        y0 = min(y0, H - h)
+        w = min(W, max(1, int(round(fw * sc))))
+        h = min(H, max(1, int(round(fh * sc))))
+        x0 = min(max(0, int(round(cx - w / 2.0))), W - w)
+        y0 = min(max(0, int(round(cy - h / 2.0))), H - h)
         fg = a[y0:y0 + h, x0:x0 + w]
         mask = np.ones(a.shape, dtype=bool)
         mask[y0:y0 + h, x0:x0 + w] = False
@@ -268,27 +294,38 @@ def contrast_stability(crop, fx, fy, fw, fh):
 
 
 def analyze_candidate(row, arr, max_crop):
-    H, W = arr.shape
+    """Measure one candidate box on a loaded grayscale array.
+
+    Returns ``(crop, feats)`` where ``crop`` is the (possibly downscaled)
+    analysis window around the box and ``feats`` carries every measurement
+    plus the box's position inside the crop (``fx, fy, fw, fh``).
+    """
+    arr = np.asarray(arr, dtype=np.float32)
+    H, W = arr.shape[:2]
     x, y, w, h = int(row["x"]), int(row["y"]), int(row["w"]), int(row["h"])
+    if W < 1 or H < 1 or w < 1 or h < 1:
+        raise ValueError("analyze_candidate: empty image or invalid box %r" % (row,))
     margin = int(0.5 * max(w, h))
     x0, y0 = max(0, x - margin), max(0, y - margin)
     x1, y1 = min(W, x + w + margin), min(H, y + h + margin)
     crop = arr[y0:y1, x0:x1]
+    if crop.size == 0:
+        raise ValueError("analyze_candidate: box %r lies outside the %dx%d image" % (row, W, H))
     scale = 1.0
     if crop.shape[0] > max_crop or crop.shape[1] > max_crop:
         scale = max_crop / float(max(crop.shape))
         crop = np.asarray(
-            Image.fromarray(crop.astype(np.uint8)).resize(
+            Image.fromarray(np.clip(crop, 0, 255).astype(np.uint8)).resize(
                 (max(8, int(crop.shape[1] * scale)), max(8, int(crop.shape[0] * scale))),
                 Image.BILINEAR), dtype=np.float32)
     fx = int((x - x0) * scale)
     fy = int((y - y0) * scale)
     fw = max(1, int(w * scale))
     fh = max(1, int(h * scale))
-    fx = min(fx, crop.shape[1] - 2)
-    fy = min(fy, crop.shape[0] - 2)
-    fw = min(fw, crop.shape[1] - fx)
-    fh = min(fh, crop.shape[0] - fy)
+    fx = max(0, min(fx, crop.shape[1] - 1))
+    fy = max(0, min(fy, crop.shape[0] - 1))
+    fw = max(1, min(fw, crop.shape[1] - fx))
+    fh = max(1, min(fh, crop.shape[0] - fy))
 
     feats = measure(crop, fx, fy, fw, fh)
     feats.update({

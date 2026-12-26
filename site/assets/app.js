@@ -188,7 +188,7 @@
   function initExplorer(){
     var grid=document.getElementById('leadsGrid');
     if(!grid)return;
-    var state={q:'',minC:0,vs:new Set(),sort:'score',limit:200,cur:[]};
+    var state={q:'',minC:0,vs:new Set(),sort:'score',limit:200,cur:[],ask:null};
     function isCL(r){var v=r.verdict|| (r.verdicts&&r.verdicts[0]) ||''; return v.indexOf('CONFIRMED')===0;}
     function card(r){
       var cl=isCL(r);
@@ -211,7 +211,65 @@
     function effScore(r){return r.max_score!=null?r.max_score: (+r.score||0);}
     function effContrast(r){return r.max_contrast!=null?r.max_contrast: (+r.contrast||0);}
     function effArea(r){return +r.area_px||0;}
-    function baseRows(){if(state.q===''&&state.vs.size===0&&state.minC===0&&state.sort==='score')return DIVERSE;return LEADS;}
+    function baseRows(){if(state.q===''&&state.vs.size===0&&state.minC===0&&state.sort==='score'&&!state.ask)return DIVERSE;return LEADS;}
+    // ---- Ask the dossier: client-side natural-language query over the explorer features ----
+    var ASK_RULES=[['confirmed','verdict','CONFIRMED-LEAD'],['leads','verdict','CONFIRMED-LEAD'],['lead','verdict','CONFIRMED-LEAD'],['real','verdict','CONFIRMED-LEAD'],['promising','verdict','PROMISING'],['terrain','verdict','TERRAIN'],['noise','verdict','NOISE'],['weak','verdict','WEAK'],['explained','verdict','EXPLAINED-ARTIFACT'],['debunked','verdict','EXPLAINED-ARTIFACT'],['fake','verdict','EXPLAINED-ARTIFACT'],['red planet','body','Mars'],['mars','body','Mars'],['lunar','body','Moon'],['moon','body','Moon'],['boulder','category','boulder'],['crater','category','crater'],['albedo','category','albedo'],['linear','category','linear'],['irregular','category','irregular'],['artifact','category','artifact'],['round','category','crater'],['bright','polarity','bright'],['light','polarity','bright'],['dark','polarity','dark'],['black white','band','MIRB'],['mirb','band','MIRB'],['mrgb','band','MRGB'],['red','band','RED'],['bw','band','MIRB'],['color','band','MRGB'],['colour','band','MRGB'],['high score','min_score','80'],['excellent','min_score','90'],['good','min_score','60'],['poor','max_score','40'],['small','max_area','500'],['tiny','max_area','200'],['large','min_area','5000'],['big','min_area','5000'],['huge','min_area','20000'],['medium','min_area','500'],['sharp','min_contrast','3'],['high contrast','min_contrast','3'],['fuzzy','max_contrast','1.5'],['low contrast','max_contrast','1.5'],['interesting','min_score','70'],['suspicious','min_score','60'],['highest score','sort','score'],['best score','sort','score'],['lowest score','sort','score_asc'],['highest contrast','sort','contrast'],['lowest contrast','sort','contrast_asc'],['largest','sort','area'],['biggest','sort','area'],['smallest','sort','area_asc']];
+    function askBody(r){var hay=((r.image||'')+' '+(r.base||'')+' '+((r.variants||r.members||[]).map(function(m){return m.image+' '+m.band;}).join(' '))).toLowerCase();if(/esp_|psp_/.test(hay)||hay.indexOf('mars')>=0||hay.indexOf('hirise')>=0)return 'Mars';if(hay.indexOf('moon')>=0||hay.indexOf('lunar')>=0||hay.indexOf('lroc')>=0)return 'Moon';return 'unknown';}
+    function askBands(r){if(r.bands&&r.bands.length)return r.bands.map(function(b){return String(b).toUpperCase();});var m=/_(MIRB|MRGB|RED|IRB|RGB)(?:\.|_)/i.exec(r.image||'');return m?[m[1].toUpperCase()]:[];}
+    function askFlags(r){var out=[];String(r.flags||'').split(/[,\s;]+/).forEach(function(f){if(f&&out.indexOf(f.toLowerCase())<0)out.push(f.toLowerCase());});return out;}
+    function askCategory(r){var flags=askFlags(r),aspect=askAspect(r),comp=+r.compactness||0;var art=['streak','hot_pixel','compression','saturation','edge_artifact','dark_band','column_smear','corner','elongated_large'];if(flags.some(function(f){return art.indexOf(f)>=0;}))return 'artifact';if(aspect>=2.5)return 'linear';if(comp>=0.7&&aspect<=1.8)return 'crater';if(comp>=0.5&&aspect<=3)return 'boulder';if(aspect<=8)return 'albedo';return 'irregular';}
+    function askAspect(r){var w=+r.w||1,h=+r.h||1;return Math.max(w,h)/Math.max(1,Math.min(w,h));}
+    function askParse(text){
+      var q=(' '+String(text||'').toLowerCase().replace(/\s+/g,' ').trim()+' '),c={not:[]},m;
+      m=/\b(?:top|first|show(?:\s+me)?|limit|best)\s+(\d{1,3})\b/.exec(q);
+      if(m){c.limit=Math.min(200,parseInt(m[1],10)||0);q=q.replace(m[0],' ');}
+      var negRe=/\b(?:not|no|without|excluding|exclude|minus)\s+([a-z][a-z0-9 _-]*)/g,negs=[],nm;
+      while((nm=negRe.exec(q)))negs.push(nm[1]);
+      q=q.replace(/\b(?:not|no|without|excluding|exclude|minus)\s+[a-z][a-z0-9 _-]*/g,' ');
+      var rm=/\b(score|contrast|area)\b\s*(?:between\s+)?(\d+(?:\.\d+)?)\s*(?:and|to|-|\.\.)\s*(\d+(?:\.\d+)?)/.exec(q);
+      if(rm){var lo=+rm[2],hi=+rm[3];if(lo>hi){var t=lo;lo=hi;hi=t;}c['min_'+rm[1]]=lo;c['max_'+rm[1]]=hi;q=q.replace(rm[0],' ');}
+      [['>=','min'],['<=','max'],['>','min'],['<','max'],['=','exact']].forEach(function(pr){
+        var re=new RegExp('\\b(score|contrast|area)\\b\\s*'+pr[0].replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*(\\d+(?:\\.\\d+)?)'),cm=re.exec(q);
+        if(cm){var v=+cm[2];if(pr[1]==='exact'){c['min_'+cm[1]]=v;c['max_'+cm[1]]=v;}else{var k=pr[1]+'_'+cm[1];if(pr[1]==='min')c[k]=c[k]===undefined?v:Math.max(c[k],v);else c[k]=c[k]===undefined?v:Math.min(c[k],v);}q=q.replace(cm[0],' ');}
+      });
+      var sortedRules=ASK_RULES.slice().sort(function(a,b){return b[0].length-a[0].length;});
+      function collect(txt,out){sortedRules.forEach(function(rule){
+        var pat=new RegExp('\\b'+rule[0].replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/ /g,'\\s+')+'s?\\b');
+        if(!pat.test(txt))return;var f=rule[1],v=rule[2];
+        if(f.indexOf('min_')===0||f.indexOf('max_')===0){v=+v;if(out[f]===undefined)out[f]=v;else out[f]=(f.indexOf('min_')===0)?Math.max(out[f],v):Math.min(out[f],v);}
+        else if(out[f]===undefined)out[f]=v;
+      });}
+      collect(q,c);
+      if(/\btop\b/.test(q)&&c.min_score===undefined)c.min_score=80;
+      negs.forEach(function(nt){var o={};collect(' '+nt+' ',o);Object.keys(o).forEach(function(f){if(f.indexOf('min_')===0||f.indexOf('max_')===0||f==='sort')return;c.not.push([f,o[f]]);});});
+      return c;
+    }
+    function askMatch(r,c){
+      var sc=effScore(r),ct=effContrast(r),ar=+r.area_px||0;
+      if(c.body&&askBody(r).toLowerCase()!==String(c.body).toLowerCase())return false;
+      if(c.verdict){var vs=(r.verdicts&&r.verdicts.length?r.verdicts:[r.verdict]).map(function(v){return String(v).toUpperCase();});if(vs.indexOf(String(c.verdict).toUpperCase())<0)return false;}
+      if(c.band&&askBands(r).indexOf(String(c.band).toUpperCase())<0)return false;
+      if(c.polarity&&String(r.polarity||'').toLowerCase()!==String(c.polarity).toLowerCase())return false;
+      if(c.category&&askCategory(r)!==c.category)return false;
+      if(c.min_score!==undefined&&sc<c.min_score)return false;
+      if(c.max_score!==undefined&&sc>c.max_score)return false;
+      if(c.min_contrast!==undefined&&ct<c.min_contrast)return false;
+      if(c.max_contrast!==undefined&&ct>c.max_contrast)return false;
+      if(c.min_area!==undefined&&ar<c.min_area)return false;
+      if(c.max_area!==undefined&&ar>c.max_area)return false;
+      var ns=c.not||[];
+      for(var i=0;i<ns.length;i++){var tmp={};tmp[ns[i][0]]=ns[i][1];if(askMatch(r,tmp))return false;}
+      return true;
+    }
+    function askDescribe(c){
+      var parts=[],keys=['body','verdict','band','polarity','category','min_score','max_score','min_contrast','max_contrast','min_area','max_area'];
+      keys.forEach(function(k){if(c[k]!==undefined)parts.push(k+'='+c[k]);});
+      (c.not||[]).forEach(function(p){parts.push('not '+p[0]+'='+p[1]);});
+      if(c.sort)parts.push('sort='+c.sort);
+      if(c.limit)parts.push('limit='+c.limit);
+      return parts.join(' · ')||'no filters';
+    }
+    function askIsEmpty(c){if(!c)return true;if(c.limit||c.sort||(c.not&&c.not.length))return false;return !Object.keys(c).some(function(k){return k!=='not'&&c[k]!==undefined;});}
     function render(){var rows=baseRows().filter(function(r){
       var vlist = r.verdicts||[r.verdict];
       if(state.vs.size){var hit=false; for(var i=0;i<vlist.length;i++) if(state.vs.has(vlist[i])) hit=true; if(!hit) return false; }
@@ -221,6 +279,7 @@
         var hay=(r.base||'')+' '+(r.image||'')+' '+(r.flags||'')+' '+(r.verdict||'')+' '+(r.bands||[]).join(' ')+' '+((r.variants||r.members||[]).map(function(m){return m.image+' '+m.band+' '+m.flags;}).join(' '));
         if(hay.toLowerCase().indexOf(q)<0) return false;
       }
+      if(state.ask&&!askMatch(r,state.ask))return false;
       return true;});
       if(rows!==DIVERSE){
         rows.sort(function(a,b){
@@ -231,9 +290,17 @@
           return 0;
         });
       }
+      if(state.ask&&state.ask.sort){
+        var sk=state.ask.sort,asc=/_asc$/.test(sk),sb=sk.replace(/_asc$/,'');
+        var sval=function(r){return sb==='score'?effScore(r):(sb==='contrast'?effContrast(r):effArea(r));};
+        rows.sort(function(a,b){return asc?sval(a)-sval(b):sval(b)-sval(a);});
+      }
+      if(state.ask&&state.ask.limit&&rows.length>state.ask.limit) rows=rows.slice(0,state.ask.limit);
       var note=document.getElementById('leadNote');
+      var askNote=document.getElementById('askNote');
+      if(askNote){ if(state.ask){askNote.className='ask-note on';askNote.textContent='ASK \u2192 '+askDescribe(state.ask);} else {askNote.className='ask-note';askNote.textContent='';} }
   var cap=Math.min(rows.length,state.limit);
-  note.innerHTML = rows.length ? ('Showing '+cap+' of '+rows.length+' distinct anomalies (one card = all views of that anomaly — '+(LEADS.length?LEADS.length:rows.length)+' grouped features total, dup bands collapsed). Click a card to see every image.')
+  note.innerHTML = rows.length ? ('Showing '+cap+' of '+rows.length+' distinct anomalies'+(state.ask?' matched by your ask':'')+' (one card = all views of that anomaly — '+(LEADS.length?LEADS.length:rows.length)+' grouped features total, dup bands collapsed). Click a card to see every image.')
  : 'No anomalies match the current filters - press Reset.';
   state.cur=rows;
   grid.innerHTML=rows.slice(0,state.limit).map(card).join('');
@@ -252,11 +319,18 @@
     q.addEventListener('input',debounce(function(){state.q=q.value;render();},250));
     mc.addEventListener('input',debounce(function(){state.minC=+mc.value;document.getElementById('minCval').textContent=mc.value;render();},100));
     sort.addEventListener('change',function(){state.sort=sort.value;render();});
+    var askQ=document.getElementById('askQ'),askBtn=document.getElementById('askBtn'),askClear=document.getElementById('askClear');
+    function applyAsk(){var t=askQ?askQ.value.trim():'';state.ask=null;if(t){var c=askParse(t);if(!askIsEmpty(c))state.ask=c;}if(askClear)askClear.hidden=!state.ask;state.limit=200;render();}
+    if(askQ){askQ.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();applyAsk();}});askQ.addEventListener('input',debounce(function(){if(askQ.value.trim()==='')applyAsk();},250));}
+    if(askBtn)askBtn.addEventListener('click',applyAsk);
+    if(askClear)askClear.addEventListener('click',function(){askQ.value='';applyAsk();askQ.focus();});
     var resetBtn=document.getElementById('reset');
     if(resetBtn){resetBtn.addEventListener('click',function(){
       q.value='';mc.value=0;document.getElementById('minCval').textContent='0';
-      sort.value='score';state.q='';state.minC=0;state.sort='score';state.vs.clear();state.limit=200;
+      sort.value='score';state.q='';state.minC=0;state.sort='score';state.vs.clear();state.limit=200;state.ask=null;
+      if(askQ)askQ.value='';if(askClear)askClear.hidden=true;
       nl.querySelectorAll('.chip').forEach(function(c){c.classList.remove('on');});
+      document.querySelectorAll('#explorer .chip').forEach(function(c){c.classList.remove('on');});
       render();});}
   var lmBtn=document.getElementById('loadMore');
   if(lmBtn){lmBtn.addEventListener('click',function(){
@@ -305,7 +379,7 @@
     while(rem){rem=false; for(var j=0;j<bases.length;j++){var g=byBase[bases[j]]; if(i<g.length){out.push(g[i]); rem=true;}} i++;}
     return out;
   }
-  function boot(){var url='assets/leads.json'+(window.LEADS_VER?('?v='+window.LEADS_VER):'');
+  function boot(){if(!document.getElementById('leadsGrid'))return;var url=(window.LEADS_URL||'assets/leads.json')+(window.LEADS_VER?('?v='+window.LEADS_VER):'');
     fetch(url).then(function(r){return r.json();}).then(function(d){
       // normalize: support both old flat payload and new grouped payload
       LEADS=d;LEADMAP={};d.forEach(function(r){

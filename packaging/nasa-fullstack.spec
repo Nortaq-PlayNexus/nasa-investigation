@@ -48,6 +48,11 @@ datas = [
 if (ROOT / "site").exists():
     datas.append((str(ROOT / "site"), "app/static"))
 
+# Local Upload Lab UI assets (app/local_ui: upload.html/css/js) -> bundled flat so
+# the frozen server's _local_ui_dir() finds them in _MEIPASS/local_ui.
+if (ROOT / "app" / "local_ui").exists():
+    datas.append((str(ROOT / "app" / "local_ui"), "local_ui"))
+
 # showcase: full gallery (index.html + img thumbs + css/js is inline)
 # 90 MB — the portable gallery. Full-res originals stay in data/processed
 # and are fetched on demand, but thumbs make the gallery work offline.

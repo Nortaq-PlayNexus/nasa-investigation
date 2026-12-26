@@ -18,6 +18,7 @@ data/catalog/*.tmp*
 data/catalog/extras_listings/
 data/catalog/*.log
 data/anomalies/
+data/uploads/
 data/downloads.log
 *.part
 dist/

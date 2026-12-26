@@ -62,7 +62,7 @@ def audit(record):
     rec.setdefault("ts", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
     path = _AUDIT_PATH or DEFAULT_AUDIT
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, sort_keys=True) + "\n")
     except OSError as e:
@@ -90,6 +90,12 @@ def sha256_text(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _tmp_sibling(path):
+    """Unique temp-file sibling for ``path`` (safe for concurrent threads/processes)."""
+    import threading
+    return "%s.tmp%d.%d" % (path, os.getpid(), threading.get_ident())
+
+
 def atomic_text_write(path, text):
     """Write text to a temp file, flush to disk, then atomically rename.
 
@@ -103,7 +109,7 @@ def atomic_text_write(path, text):
     minutes of work for no good reason, so retry a few times before giving up.
     """
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    tmp = path + ".tmp%d" % os.getpid()
+    tmp = _tmp_sibling(path)
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(text)
@@ -138,7 +144,7 @@ def atomic_csv_write(path, rows, fieldnames, extras="ignore"):
     """Atomically write rows as CSV; same crash-safety as atomic_text_write."""
     import csv
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    tmp = path + ".tmp%d" % os.getpid()
+    tmp = _tmp_sibling(path)
     try:
         with open(tmp, "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=fieldnames, extrasaction=extras)
@@ -175,15 +181,13 @@ def load_gray(path):
         return np.nan_to_num(arr).astype(np.float32)
 
     Image.MAX_IMAGE_PIXELS = None  # orbital EDRs routinely exceed PIL's default cap
-    im = Image.open(path)
-    im.load()
-    mode = im.mode
-    if mode in ("I;16", "I;16L", "I;16B", "I", "F"):
-        arr = np.asarray(im, dtype=np.float32)
-    elif mode == "L":
-        arr = np.asarray(im, dtype=np.float32)
-    else:
-        arr = np.asarray(im.convert("L"), dtype=np.float32)
+    with Image.open(path) as im:
+        im.load()
+        mode = im.mode
+        if mode in ("I;16", "I;16L", "I;16B", "I", "F", "L"):
+            arr = np.asarray(im, dtype=np.float32)
+        else:
+            arr = np.asarray(im.convert("L"), dtype=np.float32)
     return arr
 
 
@@ -202,10 +206,10 @@ def load_image(path):
         return pds.read_image(path, dtype_float=True)
     Image.MAX_IMAGE_PIXELS = None  # orbital EDRs routinely exceed PIL's default cap
     try:
-        im = Image.open(path)
-        if im.mode in ("I;16", "I;16L", "I;16B", "I", "F"):
-            return np.asarray(im, dtype=np.float32)
-        return np.asarray(im)
+        with Image.open(path) as im:
+            if im.mode in ("I;16", "I;16L", "I;16B", "I", "F"):
+                return np.asarray(im, dtype=np.float32)
+            return np.asarray(im)
     except Exception:
         try:
             import imagecodecs  # optional
@@ -283,7 +287,13 @@ def contain_path(path):
     """Reject paths escaping the project root (defense in depth)."""
     p = os.path.abspath(path)
     root = os.path.abspath(PROJECT_ROOT)
-    common_prefix = os.path.commonpath([p, root]) if os.name != "nt" else os.path.normcase(os.path.commonpath([p, root]))
+    try:
+        common_prefix = os.path.commonpath([p, root])
+    except ValueError:
+        # Different drives / mount points on Windows: definitely not contained.
+        return False
+    if os.name == "nt":
+        return os.path.normcase(common_prefix) == os.path.normcase(root)
     return common_prefix == root
 
 

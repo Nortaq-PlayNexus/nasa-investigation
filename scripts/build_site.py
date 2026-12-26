@@ -134,7 +134,7 @@ body{margin:0;font-family:var(--sans);color:var(--text);line-height:1.6;backgrou
 a{color:var(--cyan);text-decoration:none} a:hover{text-decoration:underline}
 .wrap{max-width:1240px;margin:0 auto;padding:0 20px}
 /* chrome */
-.toprule{height:14px;background:linear-gradient(90deg,var(--red) 0 50%,var(--accent) 50% 100%);position:relative}
+.toprule{height:14px;background:linear-gradient(90deg,var(--red) 0 50%,var(--accent) 50% 100%);position:relative;overflow:hidden}
 .toprule:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.18),transparent);animation:shimmer 3s linear infinite}
 @keyframes shimmer{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
 .ticker{display:flex;justify-content:space-between;align-items:center;background:#080a10;color:var(--red);font-family:var(--mono);font-size:.70rem;letter-spacing:.18em;text-transform:uppercase;padding:.45rem 1.4rem;border-bottom:1px solid rgba(255,255,255,.06)}
@@ -294,7 +294,27 @@ html.reveal-on section.in{opacity:1;transform:none}
 .uplink{position:fixed;left:14px;bottom:14px;z-index:60;font-family:var(--mono);font-size:.70rem;letter-spacing:.1em;color:var(--accent);background:rgba(8,12,22,.9);border:1px solid var(--line2);border-left:3px solid var(--red);padding:.4rem .7rem;border-radius:8px}
 .to-top{position:fixed;right:14px;bottom:14px;z-index:60;width:40px;height:40px;border-radius:50%;border:1px solid var(--line2);background:rgba(8,12,22,.9);color:var(--accent);cursor:pointer;display:none}
 .to-top.show{display:grid;place-items:center}
-.prose{max-width:900px} .prose h2{color:var(--accent)} .prose code{color:var(--accent2)}
+.prose{max-width:900px;min-width:0;overflow-wrap:anywhere} .prose h2{color:var(--accent)} .prose code{color:var(--accent2)}
+/* v3 fixes: long paths must wrap (they broke mobile home + desktop report layout) */
+code{overflow-wrap:anywhere;word-break:break-word}
+.finding-card,.fc-body,.fc-sub,.dossier-info,.df .v,.src-chip,.prose li,.prose p,.lead .body .name{overflow-wrap:anywhere;min-width:0}
+.findings{grid-template-columns:repeat(auto-fill,minmax(min(360px,100%),1fr))}
+.card-link{grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr))}
+.fwrap{display:flex;flex-wrap:wrap;justify-content:center;gap:.35rem 1rem;max-width:1240px;margin:0 auto;overflow-wrap:anywhere}
+@media(max-width:600px){.vrow{grid-template-columns:96px 1fr 40px;gap:.45rem;font-size:.68rem}.vl{font-size:.66rem}.tchip{font-size:.68rem;padding:.3rem .6rem}}
+/* Ask the dossier: client-side natural-language filter over the explorer */
+.ask-row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;background:linear-gradient(135deg,rgba(61,213,255,.07),rgba(255,196,48,.05));border:1px solid var(--line2);border-radius:12px;padding:.6rem;margin-bottom:1rem}
+.ask-row input{flex:1;min-width:220px;background:#0a0e19;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:.55rem .75rem;font-size:.9rem;font-family:var(--mono)}
+.ask-row input:focus{outline:2px solid rgba(255,196,48,.3);border-color:var(--accent)}
+.ask-row .btn{padding:.4rem .8rem}
+.ask-note{font-family:var(--mono);font-size:.72rem;color:var(--cyan);flex-basis:100%}
+.ask-note:empty{display:none}
+.ask-note.on{color:var(--accent)}
+/* wide report tables scroll horizontally inside their own box instead of widening the page */
+.tbl-wrap{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:12px}
+.tbl-wrap table.sortable{min-width:760px;margin:0}
+@media(max-width:900px){.tbl-wrap{border-radius:10px}.prose table{display:block;overflow-x:auto;max-width:100%}}
+@media print{.ask-row{display:none!important}}
 """
 
 JS = r"""
@@ -487,7 +507,7 @@ JS = r"""
   function initExplorer(){
     var grid=document.getElementById('leadsGrid');
     if(!grid)return;
-    var state={q:'',minC:0,vs:new Set(),sort:'score',limit:200,cur:[]};
+    var state={q:'',minC:0,vs:new Set(),sort:'score',limit:200,cur:[],ask:null};
     function isCL(r){var v=r.verdict|| (r.verdicts&&r.verdicts[0]) ||''; return v.indexOf('CONFIRMED')===0;}
     function card(r){
       var cl=isCL(r);
@@ -510,7 +530,65 @@ JS = r"""
     function effScore(r){return r.max_score!=null?r.max_score: (+r.score||0);}
     function effContrast(r){return r.max_contrast!=null?r.max_contrast: (+r.contrast||0);}
     function effArea(r){return +r.area_px||0;}
-    function baseRows(){if(state.q===''&&state.vs.size===0&&state.minC===0&&state.sort==='score')return DIVERSE;return LEADS;}
+    function baseRows(){if(state.q===''&&state.vs.size===0&&state.minC===0&&state.sort==='score'&&!state.ask)return DIVERSE;return LEADS;}
+    // ---- Ask the dossier: client-side natural-language query over the explorer features ----
+    var ASK_RULES=[['confirmed','verdict','CONFIRMED-LEAD'],['leads','verdict','CONFIRMED-LEAD'],['lead','verdict','CONFIRMED-LEAD'],['real','verdict','CONFIRMED-LEAD'],['promising','verdict','PROMISING'],['terrain','verdict','TERRAIN'],['noise','verdict','NOISE'],['weak','verdict','WEAK'],['explained','verdict','EXPLAINED-ARTIFACT'],['debunked','verdict','EXPLAINED-ARTIFACT'],['fake','verdict','EXPLAINED-ARTIFACT'],['red planet','body','Mars'],['mars','body','Mars'],['lunar','body','Moon'],['moon','body','Moon'],['boulder','category','boulder'],['crater','category','crater'],['albedo','category','albedo'],['linear','category','linear'],['irregular','category','irregular'],['artifact','category','artifact'],['round','category','crater'],['bright','polarity','bright'],['light','polarity','bright'],['dark','polarity','dark'],['black white','band','MIRB'],['mirb','band','MIRB'],['mrgb','band','MRGB'],['red','band','RED'],['bw','band','MIRB'],['color','band','MRGB'],['colour','band','MRGB'],['high score','min_score','80'],['excellent','min_score','90'],['good','min_score','60'],['poor','max_score','40'],['small','max_area','500'],['tiny','max_area','200'],['large','min_area','5000'],['big','min_area','5000'],['huge','min_area','20000'],['medium','min_area','500'],['sharp','min_contrast','3'],['high contrast','min_contrast','3'],['fuzzy','max_contrast','1.5'],['low contrast','max_contrast','1.5'],['interesting','min_score','70'],['suspicious','min_score','60'],['highest score','sort','score'],['best score','sort','score'],['lowest score','sort','score_asc'],['highest contrast','sort','contrast'],['lowest contrast','sort','contrast_asc'],['largest','sort','area'],['biggest','sort','area'],['smallest','sort','area_asc']];
+    function askBody(r){var hay=((r.image||'')+' '+(r.base||'')+' '+((r.variants||r.members||[]).map(function(m){return m.image+' '+m.band;}).join(' '))).toLowerCase();if(/esp_|psp_/.test(hay)||hay.indexOf('mars')>=0||hay.indexOf('hirise')>=0)return 'Mars';if(hay.indexOf('moon')>=0||hay.indexOf('lunar')>=0||hay.indexOf('lroc')>=0)return 'Moon';return 'unknown';}
+    function askBands(r){if(r.bands&&r.bands.length)return r.bands.map(function(b){return String(b).toUpperCase();});var m=/_(MIRB|MRGB|RED|IRB|RGB)(?:\.|_)/i.exec(r.image||'');return m?[m[1].toUpperCase()]:[];}
+    function askFlags(r){var out=[];String(r.flags||'').split(/[,\s;]+/).forEach(function(f){if(f&&out.indexOf(f.toLowerCase())<0)out.push(f.toLowerCase());});return out;}
+    function askCategory(r){var flags=askFlags(r),aspect=askAspect(r),comp=+r.compactness||0;var art=['streak','hot_pixel','compression','saturation','edge_artifact','dark_band','column_smear','corner','elongated_large'];if(flags.some(function(f){return art.indexOf(f)>=0;}))return 'artifact';if(aspect>=2.5)return 'linear';if(comp>=0.7&&aspect<=1.8)return 'crater';if(comp>=0.5&&aspect<=3)return 'boulder';if(aspect<=8)return 'albedo';return 'irregular';}
+    function askAspect(r){var w=+r.w||1,h=+r.h||1;return Math.max(w,h)/Math.max(1,Math.min(w,h));}
+    function askParse(text){
+      var q=(' '+String(text||'').toLowerCase().replace(/\s+/g,' ').trim()+' '),c={not:[]},m;
+      m=/\b(?:top|first|show(?:\s+me)?|limit|best)\s+(\d{1,3})\b/.exec(q);
+      if(m){c.limit=Math.min(200,parseInt(m[1],10)||0);q=q.replace(m[0],' ');}
+      var negRe=/\b(?:not|no|without|excluding|exclude|minus)\s+([a-z][a-z0-9 _-]*)/g,negs=[],nm;
+      while((nm=negRe.exec(q)))negs.push(nm[1]);
+      q=q.replace(/\b(?:not|no|without|excluding|exclude|minus)\s+[a-z][a-z0-9 _-]*/g,' ');
+      var rm=/\b(score|contrast|area)\b\s*(?:between\s+)?(\d+(?:\.\d+)?)\s*(?:and|to|-|\.\.)\s*(\d+(?:\.\d+)?)/.exec(q);
+      if(rm){var lo=+rm[2],hi=+rm[3];if(lo>hi){var t=lo;lo=hi;hi=t;}c['min_'+rm[1]]=lo;c['max_'+rm[1]]=hi;q=q.replace(rm[0],' ');}
+      [['>=','min'],['<=','max'],['>','min'],['<','max'],['=','exact']].forEach(function(pr){
+        var re=new RegExp('\\b(score|contrast|area)\\b\\s*'+pr[0].replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*(\\d+(?:\\.\\d+)?)'),cm=re.exec(q);
+        if(cm){var v=+cm[2];if(pr[1]==='exact'){c['min_'+cm[1]]=v;c['max_'+cm[1]]=v;}else{var k=pr[1]+'_'+cm[1];if(pr[1]==='min')c[k]=c[k]===undefined?v:Math.max(c[k],v);else c[k]=c[k]===undefined?v:Math.min(c[k],v);}q=q.replace(cm[0],' ');}
+      });
+      var sortedRules=ASK_RULES.slice().sort(function(a,b){return b[0].length-a[0].length;});
+      function collect(txt,out){sortedRules.forEach(function(rule){
+        var pat=new RegExp('\\b'+rule[0].replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/ /g,'\\s+')+'s?\\b');
+        if(!pat.test(txt))return;var f=rule[1],v=rule[2];
+        if(f.indexOf('min_')===0||f.indexOf('max_')===0){v=+v;if(out[f]===undefined)out[f]=v;else out[f]=(f.indexOf('min_')===0)?Math.max(out[f],v):Math.min(out[f],v);}
+        else if(out[f]===undefined)out[f]=v;
+      });}
+      collect(q,c);
+      if(/\btop\b/.test(q)&&c.min_score===undefined)c.min_score=80;
+      negs.forEach(function(nt){var o={};collect(' '+nt+' ',o);Object.keys(o).forEach(function(f){if(f.indexOf('min_')===0||f.indexOf('max_')===0||f==='sort')return;c.not.push([f,o[f]]);});});
+      return c;
+    }
+    function askMatch(r,c){
+      var sc=effScore(r),ct=effContrast(r),ar=+r.area_px||0;
+      if(c.body&&askBody(r).toLowerCase()!==String(c.body).toLowerCase())return false;
+      if(c.verdict){var vs=(r.verdicts&&r.verdicts.length?r.verdicts:[r.verdict]).map(function(v){return String(v).toUpperCase();});if(vs.indexOf(String(c.verdict).toUpperCase())<0)return false;}
+      if(c.band&&askBands(r).indexOf(String(c.band).toUpperCase())<0)return false;
+      if(c.polarity&&String(r.polarity||'').toLowerCase()!==String(c.polarity).toLowerCase())return false;
+      if(c.category&&askCategory(r)!==c.category)return false;
+      if(c.min_score!==undefined&&sc<c.min_score)return false;
+      if(c.max_score!==undefined&&sc>c.max_score)return false;
+      if(c.min_contrast!==undefined&&ct<c.min_contrast)return false;
+      if(c.max_contrast!==undefined&&ct>c.max_contrast)return false;
+      if(c.min_area!==undefined&&ar<c.min_area)return false;
+      if(c.max_area!==undefined&&ar>c.max_area)return false;
+      var ns=c.not||[];
+      for(var i=0;i<ns.length;i++){var tmp={};tmp[ns[i][0]]=ns[i][1];if(askMatch(r,tmp))return false;}
+      return true;
+    }
+    function askDescribe(c){
+      var parts=[],keys=['body','verdict','band','polarity','category','min_score','max_score','min_contrast','max_contrast','min_area','max_area'];
+      keys.forEach(function(k){if(c[k]!==undefined)parts.push(k+'='+c[k]);});
+      (c.not||[]).forEach(function(p){parts.push('not '+p[0]+'='+p[1]);});
+      if(c.sort)parts.push('sort='+c.sort);
+      if(c.limit)parts.push('limit='+c.limit);
+      return parts.join(' · ')||'no filters';
+    }
+    function askIsEmpty(c){if(!c)return true;if(c.limit||c.sort||(c.not&&c.not.length))return false;return !Object.keys(c).some(function(k){return k!=='not'&&c[k]!==undefined;});}
     function render(){var rows=baseRows().filter(function(r){
       var vlist = r.verdicts||[r.verdict];
       if(state.vs.size){var hit=false; for(var i=0;i<vlist.length;i++) if(state.vs.has(vlist[i])) hit=true; if(!hit) return false; }
@@ -520,6 +598,7 @@ JS = r"""
         var hay=(r.base||'')+' '+(r.image||'')+' '+(r.flags||'')+' '+(r.verdict||'')+' '+(r.bands||[]).join(' ')+' '+((r.variants||r.members||[]).map(function(m){return m.image+' '+m.band+' '+m.flags;}).join(' '));
         if(hay.toLowerCase().indexOf(q)<0) return false;
       }
+      if(state.ask&&!askMatch(r,state.ask))return false;
       return true;});
       if(rows!==DIVERSE){
         rows.sort(function(a,b){
@@ -530,9 +609,17 @@ JS = r"""
           return 0;
         });
       }
+      if(state.ask&&state.ask.sort){
+        var sk=state.ask.sort,asc=/_asc$/.test(sk),sb=sk.replace(/_asc$/,'');
+        var sval=function(r){return sb==='score'?effScore(r):(sb==='contrast'?effContrast(r):effArea(r));};
+        rows.sort(function(a,b){return asc?sval(a)-sval(b):sval(b)-sval(a);});
+      }
+      if(state.ask&&state.ask.limit&&rows.length>state.ask.limit) rows=rows.slice(0,state.ask.limit);
       var note=document.getElementById('leadNote');
+      var askNote=document.getElementById('askNote');
+      if(askNote){ if(state.ask){askNote.className='ask-note on';askNote.textContent='ASK \u2192 '+askDescribe(state.ask);} else {askNote.className='ask-note';askNote.textContent='';} }
   var cap=Math.min(rows.length,state.limit);
-  note.innerHTML = rows.length ? ('Showing '+cap+' of '+rows.length+' distinct anomalies (one card = all views of that anomaly — '+(LEADS.length?LEADS.length:rows.length)+' grouped features total, dup bands collapsed). Click a card to see every image.')
+  note.innerHTML = rows.length ? ('Showing '+cap+' of '+rows.length+' distinct anomalies'+(state.ask?' matched by your ask':'')+' (one card = all views of that anomaly — '+(LEADS.length?LEADS.length:rows.length)+' grouped features total, dup bands collapsed). Click a card to see every image.')
  : 'No anomalies match the current filters - press Reset.';
   state.cur=rows;
   grid.innerHTML=rows.slice(0,state.limit).map(card).join('');
@@ -551,11 +638,18 @@ JS = r"""
     q.addEventListener('input',debounce(function(){state.q=q.value;render();},250));
     mc.addEventListener('input',debounce(function(){state.minC=+mc.value;document.getElementById('minCval').textContent=mc.value;render();},100));
     sort.addEventListener('change',function(){state.sort=sort.value;render();});
+    var askQ=document.getElementById('askQ'),askBtn=document.getElementById('askBtn'),askClear=document.getElementById('askClear');
+    function applyAsk(){var t=askQ?askQ.value.trim():'';state.ask=null;if(t){var c=askParse(t);if(!askIsEmpty(c))state.ask=c;}if(askClear)askClear.hidden=!state.ask;state.limit=200;render();}
+    if(askQ){askQ.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();applyAsk();}});askQ.addEventListener('input',debounce(function(){if(askQ.value.trim()==='')applyAsk();},250));}
+    if(askBtn)askBtn.addEventListener('click',applyAsk);
+    if(askClear)askClear.addEventListener('click',function(){askQ.value='';applyAsk();askQ.focus();});
     var resetBtn=document.getElementById('reset');
     if(resetBtn){resetBtn.addEventListener('click',function(){
       q.value='';mc.value=0;document.getElementById('minCval').textContent='0';
-      sort.value='score';state.q='';state.minC=0;state.sort='score';state.vs.clear();state.limit=200;
+      sort.value='score';state.q='';state.minC=0;state.sort='score';state.vs.clear();state.limit=200;state.ask=null;
+      if(askQ)askQ.value='';if(askClear)askClear.hidden=true;
       nl.querySelectorAll('.chip').forEach(function(c){c.classList.remove('on');});
+      document.querySelectorAll('#explorer .chip').forEach(function(c){c.classList.remove('on');});
       render();});}
   var lmBtn=document.getElementById('loadMore');
   if(lmBtn){lmBtn.addEventListener('click',function(){
@@ -604,7 +698,7 @@ JS = r"""
     while(rem){rem=false; for(var j=0;j<bases.length;j++){var g=byBase[bases[j]]; if(i<g.length){out.push(g[i]); rem=true;}} i++;}
     return out;
   }
-  function boot(){var url='assets/leads.json'+(window.LEADS_VER?('?v='+window.LEADS_VER):'');
+  function boot(){if(!document.getElementById('leadsGrid'))return;var url=(window.LEADS_URL||'assets/leads.json')+(window.LEADS_VER?('?v='+window.LEADS_VER):'');
     fetch(url).then(function(r){return r.json();}).then(function(d){
       // normalize: support both old flat payload and new grouped payload
       LEADS=d;LEADMAP={};d.forEach(function(r){
@@ -709,6 +803,22 @@ def _ver(s: str) -> str:
 
 CSS_VER = _ver(CSS)
 JS_VER = _ver(JS)
+
+# Client-side Upload Lab assets (built into site/assets/ by build_shared so a
+# rebuild never drops them). Canonical sources live in app/static_lab/.
+STATIC_LAB_DIR = ROOT / "app" / "static_lab"
+STATIC_LAB_FILES = ("upload-static.css", "upload-static.js")
+
+
+def _lab_text():
+    parts = []
+    for name in STATIC_LAB_FILES:
+        p = STATIC_LAB_DIR / name
+        parts.append(p.read_text(encoding="utf-8") if p.exists() else "")
+    return "\n".join(parts)
+
+
+LAB_VER = _ver(_lab_text())
 
 
 # --------------------------------------------------------------------------
@@ -1026,6 +1136,10 @@ def build_shared() -> None:
     a.mkdir(parents=True, exist_ok=True)
     (a / "style.css").write_text(CSS, encoding="utf-8")
     (a / "app.js").write_text(JS, encoding="utf-8")
+    for name in STATIC_LAB_FILES:
+        src = STATIC_LAB_DIR / name
+        if src.exists():
+            shutil.copy2(src, a / name)
     if (BRAND / "logo.svg").exists():
         shutil.copy2(BRAND / "logo.svg", a / "logo.svg")
     else:
@@ -1209,9 +1323,10 @@ def build_index(rows, leads, top, si, summary_md, meth_html, art_html, leads_ver
 <link rel='icon' href='assets/logo.svg' type='image/svg+xml'>
 <link rel='preload' href='assets/style.css?v={CSS_VER}' as='style'>
 <link rel='preload' href='assets/app.js?v={JS_VER}' as='script'>
+<link rel='preload' href='assets/upload-static.js?v={LAB_VER}' as='script'>
 <title>NASA HiRISE Anomaly Investigation — Public Facility</title>
 <script type='application/ld+json'>{{"@context":"https://schema.org","@type":"Dataset","name":"NASA HiRISE Anomaly Investigation","description":"Adjudicated candidates from public NASA HiRISE PDS imagery","url":"{SITE_URL}/","license":"https://opensource.org/licenses/MIT","creator":{{"@type":"Organization","name":"Nortaq PlayNexus"}},"distribution":[{{"@type":"DataDownload","encodingFormat":"text/csv","contentUrl":"{SITE_URL}/results/adjudicated.csv"}},{{"@type":"DataDownload","encodingFormat":"text/csv","contentUrl":"{SITE_URL}/results/leads.csv"}}]}}</script>
-<link rel='stylesheet' href='assets/style.css?v={CSS_VER}'><script>document.documentElement.classList.add('reveal-on')</script></head><body>
+<link rel='stylesheet' href='assets/style.css?v={CSS_VER}'><link rel='stylesheet' href='assets/upload-static.css?v={LAB_VER}'><script>document.documentElement.classList.add('reveal-on')</script></head><body>
 <a href='#main' class='skip'>Skip to content</a>
 <div class='toprule'></div>
 <div class='ticker'><span>Classified // Anomaly Dossier &mdash; Public Facility</span><span class='eyes'>Eyes Only</span></div>
@@ -1286,6 +1401,13 @@ def build_index(rows, leads, top, si, summary_md, meth_html, art_html, leads_ver
 <button id='reset' class='btn' style='padding:.4rem .8rem' aria-label='Reset all filters'>Reset</button>
 <button id='export' class='btn' style='padding:.4rem .8rem' aria-label='Export filtered leads as CSV'>Export CSV</button>
 </div>
+  <div class='ask-row'>
+    <label for='askQ' class='sr-only'>Ask the dossier in plain language</label>
+    <input id='askQ' type='search' placeholder="Ask the dossier &mdash; e.g. bright mars craters &middot; top 5 confirmed leads &middot; dark not artifact &middot; score &gt; 80" aria-label='Ask the dossier in plain language' autocomplete='off' spellcheck='false'>
+    <button id='askBtn' class='btn primary' type='button'>Ask</button>
+    <button id='askClear' class='btn' type='button' hidden>Clear ask</button>
+    <span id='askNote' class='ask-note' aria-live='polite'></span>
+  </div>
   <div class='chips' role='group' aria-label='Filter by verdict'>{chips}</div>
   <div class='legend' aria-hidden='true'>{legend_html}</div>
   <div id='leadNote' class='count-note' aria-live='polite' role='status'></div>
@@ -1312,7 +1434,7 @@ def build_index(rows, leads, top, si, summary_md, meth_html, art_html, leads_ver
   <span class='src'>SOURCE &nbsp;{BASE}</span>
   <span class='view'>VIEW &nbsp; {SITE_URL}/report/</span>
   <span class='sync'>LAST SYNC &nbsp; {BUILD_TS} &middot; {BUILD_REV} &middot; <span id='ago'></span></span>
-  <a href='../'>Home</a>
+  <a href='#overview'>Back to top</a>
 </div></footer>
 
 <div class='lb' id='lb'><span class='x'>&times;</span><div class='dossier' id='lbDossier'></div></div>
@@ -1320,6 +1442,7 @@ def build_index(rows, leads, top, si, summary_md, meth_html, art_html, leads_ver
 {timer_html()}
 <script>window.STRIP_BASE='results/strips/';window.LEADS_VER='{leads_ver}';window.UPLINK_END={TIMER_END};window.BUILD_EPOCH={BUILD_EPOCH};</script>
 <script src='assets/app.js?v={JS_VER}'></script>
+<script src='assets/upload-static.js?v={LAB_VER}' defer></script>
 </body></html>"""
     (SITE / "index.html").write_text(body, encoding="utf-8")
 
@@ -1462,11 +1585,11 @@ def build_report(rows, leads, si, summary_md, leads_ver: str) -> None:
 
 <section><div class='wrap'>
   <div class='sec-head'><h2>All top leads ({len(top)})</h2><span class='hint'>click a column header to sort &middot; click a row to open its dossier</span></div>
-  <table class='sortable'><thead><tr>
+  <div class='tbl-wrap'><table class='sortable'><thead><tr>
     <th data-key='#'>#</th><th data-key='image'>image</th><th data-key='score'>score</th>
     <th data-key='xy'>xy</th><th data-key='class'>class</th><th data-key='verdict'>verdict</th>
     <th data-key='contrast'>contrast</th><th data-key='xb'>X-band</th><th data-key='area'>area</th></tr></thead>
-    <tbody>{"".join(trs)}</tbody></table>
+    <tbody>{"".join(trs)}</tbody></table></div>
 </div></section>
 
 <section><div class='wrap'>
@@ -1516,6 +1639,34 @@ def build_results() -> None:
 
 
 def main() -> None:
+    # Preserve committed strips + findings from an existing site/ BEFORE anything is
+    # deleted, and stage them into data/anomalies/conclusions when local pipeline
+    # outputs are absent (fresh clone / CI). strip_index() then yields real paths so
+    # explorer crop boxes are computed and sitemap entries for findings are emitted.
+    _backup_strips_dir = None
+    _backup_findings_dir = None
+    if SITE.exists():
+        _existing_strips = SITE / "results" / "strips"
+        _existing_findings = SITE / "results" / "findings"
+        if _existing_strips.is_dir() and list(_existing_strips.glob("*.jpg")):
+            _backup_strips_dir = Path(tempfile.gettempdir()) / f"hirise_strips_backup_{BUILD_EPOCH}"
+            if _backup_strips_dir.exists():
+                shutil.rmtree(_backup_strips_dir)
+            shutil.copytree(_existing_strips, _backup_strips_dir)
+            if not STRIPS.is_dir() or not list(STRIPS.glob("*.jpg")):
+                STRIPS.mkdir(parents=True, exist_ok=True)
+                for f in sorted(_existing_strips.glob("*.jpg")):
+                    shutil.copy2(f, STRIPS / f.name)
+        if _existing_findings.is_dir() and list(_existing_findings.glob("F-*.md")):
+            _backup_findings_dir = Path(tempfile.gettempdir()) / f"hirise_findings_backup_{BUILD_EPOCH}"
+            if _backup_findings_dir.exists():
+                shutil.rmtree(_backup_findings_dir)
+            shutil.copytree(_existing_findings, _backup_findings_dir)
+            if not LEADS_DIR.is_dir() or not list(LEADS_DIR.glob("F-*.md")):
+                LEADS_DIR.mkdir(parents=True, exist_ok=True)
+                for f in sorted(_existing_findings.glob("F-*.md")):
+                    shutil.copy2(f, LEADS_DIR / f.name)
+
     si = strip_index()
     rows = read_csv(CONC / "adjudicated.csv")
     leads = read_csv(CONC / "leads.csv")
@@ -1533,22 +1684,7 @@ def main() -> None:
         else ""
     )
 
-    # Backup existing strips/findings (gitignored source, but committed artifacts)
-    _backup_strips_dir = None
-    _backup_findings_dir = None
     if SITE.exists():
-        _existing_strips = SITE / "results" / "strips"
-        _existing_findings = SITE / "results" / "findings"
-        if _existing_strips.is_dir() and list(_existing_strips.glob("*.jpg")):
-            _backup_strips_dir = Path(tempfile.gettempdir()) / f"hirise_strips_backup_{BUILD_EPOCH}"
-            if _backup_strips_dir.exists():
-                shutil.rmtree(_backup_strips_dir)
-            shutil.copytree(_existing_strips, _backup_strips_dir)
-        if _existing_findings.is_dir() and list(_existing_findings.glob("F-*.md")):
-            _backup_findings_dir = Path(tempfile.gettempdir()) / f"hirise_findings_backup_{BUILD_EPOCH}"
-            if _backup_findings_dir.exists():
-                shutil.rmtree(_backup_findings_dir)
-            shutil.copytree(_existing_findings, _backup_findings_dir)
         shutil.rmtree(SITE)
     SITE.mkdir(parents=True)
     (SITE / "report").mkdir(parents=True)

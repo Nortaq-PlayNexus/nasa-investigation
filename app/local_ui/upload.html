@@ -1,0 +1,71 @@
+<section id='upload'><div class='wrap'>
+  <div class='sec-head'><h2>Upload Lab</h2><span class='hint'>v3 &middot; detect &rarr; analyze runs on your own image &middot; nothing leaves this machine</span></div>
+  <p class='up-lead'>Have your own Mars, lunar or other imagery? Drop one or more images below (or paste with Ctrl+V) and the same
+  pipeline that powers the dossier flags local-contrast candidates, scores them, and boxes what it finds. Tune the detector on the
+  right, then reopen, download or delete any analysis from <b>My Uploads</b> (stored locally in <code>data/uploads/</code>).</p>
+  <div class='up-layout'>
+    <div class='up-drop' id='upDrop' role='button' tabindex='0' aria-label='Drop images here or click to choose files to analyze'>
+      <input type='file' id='upFile' accept='image/png,image/jpeg,image/webp,image/tiff,image/bmp,image/gif,.tif,.tiff' multiple hidden>
+      <div class='up-drop-ico' aria-hidden='true'>&#8682;</div>
+      <div class='up-drop-t'>Drop images here</div>
+      <div class='up-drop-s'>or click to browse &middot; PNG &middot; JPG &middot; WebP &middot; TIFF &middot; BMP &middot; GIF &middot; max 30 MB each &middot; multiple files OK</div>
+      <div class='up-file' id='upFileInfo' hidden></div>
+      <div class='up-queue' id='upQueue' hidden></div>
+      <div class='up-preview' id='upPreview' hidden><img id='upPreviewImg' alt='Local preview of the image being analyzed'></div>
+    </div>
+    <div class='up-side'>
+      <div class='up-status' id='upStatus' data-state='idle' aria-live='polite'>
+        <div class='up-status-head'><span class='up-status-k' id='upStatusK'>PIPELINE // IDLE</span><span class='up-status-t' id='upStatusT'></span></div>
+        <div class='up-status-v' id='upStatusText'>Awaiting intake &mdash; drop, browse or paste (Ctrl+V) an image.</div>
+        <div class='up-meter' aria-hidden='true'><span id='upMeter'></span></div>
+        <div class='up-err' id='upErr' role='alert' hidden></div>
+      </div>
+      <div class='up-settings' id='upSettings'>
+        <div class='up-set-head'><span>DETECTOR SETTINGS</span><button type='button' class='up-linkish' id='upResetSettings'>reset defaults</button></div>
+        <div class='up-set-grid'>
+          <label class='up-field' for='upMethod'>method
+            <select id='upMethod'>
+              <option value='box'>box blur (default)</option>
+              <option value='annulus'>annulus ring</option>
+            </select>
+          </label>
+          <label class='up-field' for='upZ'>sensitivity z <b id='upZVal'>3.0</b>
+            <input type='range' id='upZ' min='1.5' max='6' step='0.1' value='3'>
+          </label>
+          <label class='up-field' for='upMinSize'>min size <b id='upMinSizeVal'>12 px</b>
+            <input type='range' id='upMinSize' min='4' max='200' step='2' value='12'>
+          </label>
+          <div class='up-field'>scales
+            <div class='up-scales' id='upScales' role='group' aria-label='Detection scales'>
+              <label><input type='checkbox' value='1' checked> 1&times;</label>
+              <label><input type='checkbox' value='2' checked> 2&times;</label>
+              <label><input type='checkbox' value='4' checked> 4&times;</label>
+              <label><input type='checkbox' value='8'> 8&times;</label>
+            </div>
+          </div>
+        </div>
+        <div class='up-set-note'>lower z = more candidates (noisier) &middot; annulus compares each pixel to a surrounding ring</div>
+      </div>
+    </div>
+  </div>
+  <div id='upResult' class='up-result' hidden></div>
+  <div class='up-history' id='upHistoryWrap' hidden>
+    <div class='up-hist-head'>
+      <span class='up-hist-title'>MY UPLOADS</span>
+      <input type='search' id='upHistQ' class='up-hist-q' placeholder='Filter uploads&hellip;' aria-label='Filter saved uploads' autocomplete='off' spellcheck='false'>
+      <select id='upHistSort' class='up-hist-sort' aria-label='Sort saved uploads'>
+        <option value='newest'>newest first</option>
+        <option value='oldest'>oldest first</option>
+        <option value='score'>top score</option>
+        <option value='candidates'>most candidates</option>
+        <option value='name'>file name</option>
+      </select>
+      <span class='up-hist-count' id='upHistCount'></span>
+    </div>
+    <div id='upHistory' class='up-hist-grid'></div>
+  </div>
+  <div class='up-lightbox' id='upLb' hidden role='dialog' aria-modal='true' aria-label='Enlarged result image'>
+    <button type='button' class='up-lb-x' id='upLbClose' aria-label='Close enlarged image'>&times;</button>
+    <figure class='up-lb-fig'><img id='upLbImg' alt=''><figcaption id='upLbCap'></figcaption></figure>
+  </div>
+</div></section>
